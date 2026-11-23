@@ -43,6 +43,13 @@ function record(value: unknown) {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
 }
 
+/**
+ * Formats the time until a reported quota reset.
+ *
+ * @remarks
+ * An elapsed reset time does not confirm that Codex has opened a new window. The label reports
+ * that verification is pending rather than assuming the limit has reset.
+ */
 function quotaCountdown(resetAt: number | null, now: number, compact = false) {
   if (resetAt === null) return compact ? "—" : "Reinicio sin hora"
   const seconds = Math.ceil((resetAt - now) / 1000)
@@ -61,7 +68,9 @@ function quotaCountdown(resetAt: number | null, now: number, compact = false) {
   return compact ? remaining : `Reinicio en ${remaining}`
 }
 
+/** Returns separate filled and unfilled segments so the renderer can color them independently. */
 function quotaBar(used: number, width = QUOTA_BAR_WIDTH) {
+  // A partial glyph represents up to seven eighths of a column without increasing the bar's width.
   const fill = Math.round((Math.max(0, Math.min(100, used)) / 100) * width * 8)
   const solid = Math.floor(fill / 8)
   const partial = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][fill % 8]
@@ -87,7 +96,7 @@ function formatDays(days: number | null) {
 }
 
 function pinkPalette(theme: Theme) {
-  // The system theme may follow a light terminal, where dark pink is more legible.
+  // Use the base text color as a proxy for terminal contrast when selecting the accent palette.
   const { r, g, b } = theme.text.base
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? PINK_LIGHT : PINK_DARK
 }
@@ -95,10 +104,12 @@ function pinkPalette(theme: Theme) {
 function measureWidth(setWidth: (width: number) => void, padding = 0) {
   return function (this: BoxRenderable) {
     const width = this.width - padding
+    // Defer the reactive update until after the renderer's size-change callback returns.
     if (width > 0) queueMicrotask(() => setWidth(width))
   }
 }
 
+/** Moves the value below the label when both cannot fit on one line without wrapping the value. */
 function MetricRow(props: { label: string; value: string; theme: Theme; width: number; primary?: boolean }) {
   const stacked = () => props.label.length + 1 + props.value.length > props.width
   return (
@@ -118,6 +129,7 @@ function MetricRow(props: { label: string; value: string; theme: Theme; width: n
   )
 }
 
+/** Renders one quota window, distinguishing an unavailable window from one with zero usage. */
 function QuotaRow(props: {
   label: string
   window: QuotaWindow | null
@@ -130,6 +142,7 @@ function QuotaRow(props: {
   const muted = () => props.theme.text.muted
   const percent = () => `${(props.window?.used ?? 0).toLocaleString("es", { maximumFractionDigits: 2 })}%`
   const countdownWidth = 15
+  // Reserve space for the labels and inline countdown first. The bar can shrink to zero columns.
   const barWidth = () =>
     Math.max(
       0,
@@ -176,6 +189,13 @@ function QuotaRow(props: {
   )
 }
 
+/**
+ * Renders both quota windows and indicates whether the displayed snapshot is current or stale.
+ *
+ * @remarks
+ * Without a successful snapshot, the panel reports loading or failure. If a refresh fails after
+ * a successful read, it retains the previous values and marks them as stale.
+ */
 function QuotaPanel(props: {
   quota: CodexQuota | null
   error: boolean
@@ -184,6 +204,7 @@ function QuotaPanel(props: {
   short: boolean
   theme: Theme
 }) {
+  // Use the inline countdown to save vertical space only when the sidebar is wide enough.
   const inline = () => props.short && props.width >= 33
   const muted = () => props.theme.text.muted
   const accent = () => pinkPalette(props.theme).accent
@@ -248,6 +269,7 @@ const SUBAGENT_STATES = {
   waiting: "En espera",
 } satisfies Record<SubagentState, string>
 
+/** Parses a model reference from a subagent tool call: `provider/model` with an optional `#variant` suffix. */
 function requestedModel(value: unknown): SubagentModel | undefined {
   if (typeof value !== "string") return
   const [ref, variant] = value.split("#", 2)
@@ -262,7 +284,7 @@ function requestedModel(value: unknown): SubagentModel | undefined {
 
 function taskTitle(title: string, model: string, effort: string) {
   if (!effort) return title
-  // Strip only trailing metadata that matches the selected variant, not words inside the task.
+  // Remove only a delimited suffix matching the model effort displayed separately in the panel.
   const efforts: Record<string, string[]> = {
     low: ["low", "bajo", "baja"],
     medium: ["medium", "medio", "media"],
@@ -284,11 +306,19 @@ function taskTitle(title: string, model: string, effort: string) {
   return title.replace(suffix, "").trim()
 }
 
+/**
+ * Builds sidebar entries from unarchived child sessions in the current session family.
+ *
+ * @remarks
+ * Parent tool calls supply task descriptions and requested models. For an active session,
+ * only a reply from the current run can supply the displayed model. If no eligible reply
+ * provides a model, fall back to the stored session model and then to the tool request.
+ */
 function subagentEntries(sessions: SessionCache, sessionID: string) {
   const followups = new Map<string, Map<string, { description?: string; model?: SubagentModel }>>()
 
   function taskFor(parentID: string, childID: string) {
-    // Index each parent's tool calls once; multiple children can share the same transcript.
+    // Index each parent transcript once per evaluation because sibling sessions share its tool calls.
     let tasks = followups.get(parentID)
     if (!tasks) {
       tasks = new Map()
@@ -300,6 +330,7 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
           if (part.type !== "tool" || part.name !== "subagent" || part.state.status === "streaming") continue
           const input = record(part.state.input)
           const metadata = record(part.state.metadata)
+          // Prefer the session ID returned by the tool. Failed calls cannot fall back to the requested ID.
           const id =
             metadata.sessionID ?? metadata.sessionId ?? (part.state.status !== "error" ? input.sessionID : undefined)
           if (typeof id !== "string") continue
@@ -323,7 +354,7 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
       const task = taskFor(child.parentID, id)
       const title = (task?.description ?? child.title ?? "").replace(/\s+/g, " ").trim()
       const assistant = sessions.message.list(id).findLast((message) => message.type === "assistant")
-      // A reused child may still have a reply from a run with a different model.
+      // While a reused session is running, a reply from a previous run may report a different model.
       const inCurrentRun = assistant && assistant.time.created >= (child.time.busy ?? 0)
       const model = (state !== "running" || inCurrentRun ? assistant?.model : undefined) ?? child.model ?? task?.model
       return [
@@ -341,6 +372,7 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
     .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || b.updated - a.updated)
 }
 
+/** Summarizes linked subagents and lets the user open a child session; it does not replay their activity. */
 function SubagentPanel(props: { sessionID: string; context: TuiContext; width: number; short: boolean }) {
   const entries = createMemo(() => subagentEntries(props.context.data.session, props.sessionID))
   const active = createMemo(() => entries().filter((entry) => entry.state === "running").length)
@@ -409,7 +441,15 @@ function SubagentPanel(props: { sessionID: string; context: TuiContext; width: n
   )
 }
 
+/**
+ * Renders one UTC calendar year with year navigation and per-day token totals on hover.
+ *
+ * @remarks
+ * The selected year stays within the current snapshot's bounds. The calendar module computes
+ * the display spacing and mouse hit-test offsets from the same column grid.
+ */
 function ActivityChart(props: { chart: Activity; theme: Theme; width: number; short: boolean }) {
+  // An unset selection follows the latest year as new snapshots arrive or the UTC year changes.
   const [selectedYear, setSelectedYear] = createSignal<number>()
   const [hovered, setHovered] = createSignal<ActivityDay | null>(null)
   const year = () =>
@@ -490,6 +530,7 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
                     selectable={false}
                     onMouseMove={(event) => {
                       if (!event.currentTarget) return
+                      // Convert terminal coordinates to row coordinates. Cell offsets already include weekday labels.
                       const x = event.x - event.currentTarget.x
                       const cell = row.cells.find(({ start }) => x >= start && x < start + band.cellWidth)
                       setHovered(cell?.day ?? null)
@@ -518,6 +559,13 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
   )
 }
 
+/**
+ * Registers the Codex activity sidebar and manual refresh command in OpenCode.
+ *
+ * @remarks
+ * Account snapshots and background refreshes belong to the plugin instance. Each sidebar render
+ * owns its layout and interaction state, and reads subagent data for the session it displays.
+ */
 export default Plugin.define({
   id: "opencode.codex-account-activity",
   setup(context) {
@@ -529,18 +577,20 @@ export default Plugin.define({
     const [quota, setQuota] = createSignal<CodexQuota | null>(null)
     const [quotaError, setQuotaError] = createSignal(false)
     const [now, setNow] = createSignal(Date.now())
+    // The countdown needs second-level updates. The calendar only needs a new snapshot or a UTC day change.
     const utcDay = createMemo(() => Math.floor(now() / DAY_MS) * DAY_MS)
     const chart = createMemo(() => {
       const current = usage()
       return current ? activityHeatmap(current.dailyUsageBuckets, new Date(utcDay())) : null
     })
-    // Each endpoint owns its own in-flight request, so one failure cannot hide the other section.
+    // Deduplicate requests per endpoint so that activity and rate limits can refresh independently.
     let activityJob: Promise<void> | undefined
     let quotaJob: Promise<void> | undefined
     let queuedQuota: ReturnType<typeof setTimeout> | undefined
     let lastQuotaAttempt = 0
     const checkedResets = new Set<number>()
 
+    // Keep the last successful activity snapshot and its timestamp if a refresh fails.
     function refresh() {
       if (abort.signal.aborted) return
       if (activityJob) return activityJob
@@ -563,6 +613,7 @@ export default Plugin.define({
       return activityJob
     }
 
+    // A direct refresh supersedes queued work and preserves the previous quota snapshot on failure.
     function refreshQuota() {
       if (abort.signal.aborted) return
       clearTimeout(queuedQuota)
@@ -586,11 +637,12 @@ export default Plugin.define({
 
     function queueQuotaRefresh() {
       if (abort.signal.aborted || queuedQuota) return
-      // Coalesce parallel session completions and give account usage time to settle.
+      // Coalesce session completions and expired resets. Allow usage to settle and respect the quota cooldown.
       queuedQuota = setTimeout(
         () => {
           queuedQuota = undefined
           if (quotaJob) {
+            // Schedule another attempt after the current read so a trigger received in flight is not lost.
             void quotaJob.then(queueQuotaRefresh)
             return
           }
@@ -603,6 +655,7 @@ export default Plugin.define({
     void refresh()
     void refreshQuota()
     const refreshTimer = setInterval(() => void refresh(), ACTIVITY_INTERVAL_MS)
+    // Check the last attempt so event-driven refreshes also postpone the periodic quota read.
     const quotaTimer = setInterval(() => {
       if (Date.now() - lastQuotaAttempt >= QUOTA_INTERVAL_MS) void refreshQuota()
     }, QUOTA_EVENT_COOLDOWN_MS)
@@ -610,6 +663,7 @@ export default Plugin.define({
       const time = Date.now()
       setNow(time)
       const snapshot = quota()
+      // Queue each elapsed reset timestamp once, even if the previous snapshot remains visible.
       for (const reset of [snapshot?.fiveHours?.resetAt, snapshot?.weekly?.resetAt]) {
         if (reset != null && reset <= time && !checkedResets.has(reset)) {
           checkedResets.add(reset)
@@ -658,11 +712,11 @@ export default Plugin.define({
           if (!box) return
           let disposed = false
           let restore: (() => void) | undefined
-          // The ref can fire before its parent is attached or the host theme has settled.
+          // Defer the ancestor lookup until OpenTUI has had a chance to attach the panel to the host layout.
           queueMicrotask(() => {
-            // Resolve the constructor in the entry point so it is the host's OpenTUI instance.
             if (!disposed && !box.isDestroyed) restore = styleSidebarScrollbar(box, theme, ScrollBoxRenderable)
           })
+          // Invalidate deferred work and restore the palette before the effect reruns or is disposed.
           onCleanup(() => {
             disposed = true
             restore?.()
@@ -757,6 +811,7 @@ export default Plugin.define({
       },
     })
 
+    // Plugin teardown covers requests, timers, and subscriptions that outlive an individual sidebar render.
     return () => {
       abort.abort()
       clearInterval(refreshTimer)
