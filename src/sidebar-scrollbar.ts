@@ -3,7 +3,17 @@ import type { usePlugin } from "@opencode/plugin/tui"
 
 type Theme = ReturnType<typeof usePlugin>["theme"]
 
-/** Match the chat palette without creating a second scrollbox or changing host layout. */
+/**
+ * Applies the chat palette to the host sidebar scrollbar without changing the scroll layout.
+ *
+ * @remarks
+ * The public OpenCode slot API does not expose host scrollbar styling. This adapter checks for
+ * the expected OpenTUI 0.8 scrollbar internals and leaves hosts that lack them unchanged.
+ *
+ * @param ScrollBox - The scroll box constructor from the OpenTUI instance used by the host renderer.
+ * @returns A callback that restores the previous palette only if the scrollbar is still using the applied colors,
+ * or undefined if no style was applied.
+ */
 export function styleSidebarScrollbar(
   panel: BoxRenderable,
   theme: Theme,
@@ -13,8 +23,6 @@ export function styleSidebarScrollbar(
   while (parent && !(parent instanceof ScrollBox)) parent = parent.parent
   if (!parent || parent.isDestroyed) return
 
-  // OpenCode has no slot API for host scrollbars. OpenTUI 0.8 exposes the native
-  // colors through an internal method. If it changes, keep the host's style.
   const bar = parent.verticalScrollBar
   if (typeof bar?._native !== "function" || !("trackOptions" in bar)) return
 
@@ -32,7 +40,7 @@ export function styleSidebarScrollbar(
   return () => {
     if (parent.isDestroyed) return
     const current = bar._native()
-    // Do not undo a newer palette set by OpenCode or another plugin.
+    // Restore the original palette only if the current colors still match those applied by this adapter.
     if (current?.backgroundColor?.equals?.(backgroundColor) && current?.foregroundColor?.equals?.(foregroundColor)) {
       bar.trackOptions = {
         backgroundColor: original.backgroundColor,
