@@ -18,6 +18,7 @@ type Activity = {
   peak: number
 }
 
+/** A visible UTC day, with its timestamp in milliseconds and its index into the intensity palette. */
 export type ActivityDay = { date: number; tokens: number; level: number }
 type ActivityWeek = { month: number; days: ReadonlyArray<ActivityDay | null> }
 type ActivityYear = { start: number; end: number; weeks: ActivityWeek[] }
@@ -25,11 +26,17 @@ type ActivityYear = { start: number; end: number; weeks: ActivityWeek[] }
 function parseDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN
   const time = Date.parse(`${value}T00:00:00Z`)
-  // Date.parse may roll invalid calendar dates into the following month.
+  // Require a round trip because Date.parse can normalize invalid dates such as February 30.
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN
 }
 
-/** Index UTC day snapshots and keep a common intensity scale across years. */
+/**
+ * Builds an index of recorded UTC activity, or returns null if no valid positive bucket remains.
+ *
+ * @remarks
+ * All year pages share the same peak so that a given token count has the same intensity in every year.
+ * The navigation range ends in the year containing `today`, even if no activity was recorded that year.
+ */
 export function activityHeatmap(buckets: readonly UsageBucket[], today = new Date()): Activity | null {
   const todayUtc = Math.floor(today.getTime() / DAY_MS) * DAY_MS
   if (!Number.isFinite(todayUtc)) return null
@@ -39,7 +46,7 @@ export function activityHeatmap(buckets: readonly UsageBucket[], today = new Dat
   for (const { startDate, tokens } of buckets) {
     const day = parseDay(startDate)
     if (!Number.isFinite(day) || day > todayUtc || !Number.isFinite(tokens) || tokens <= 0) continue
-    // A bucket is already a daily total. Never sum duplicate snapshots.
+    // Each bucket is a daily total, so a later entry replaces the previous snapshot for that date.
     daily.set(day, tokens)
     firstDay = Math.min(firstDay, day)
   }
@@ -57,7 +64,12 @@ export function activityHeatmap(buckets: readonly UsageBucket[], today = new Dat
   }
 }
 
-/** Build one Sunday-aligned page, with blanks outside the visible date range. */
+/**
+ * Builds a Sunday-aligned year page bounded by the first recorded day and the current UTC day.
+ *
+ * @remarks
+ * Dates outside the visible range are blank cells. Dates within the range without a bucket appear at zero intensity.
+ */
 export function activityYear(activity: Activity, year: number): ActivityYear {
   const prefix = String(year).padStart(4, "0")
   const start = Math.max(activity.firstDay, parseDay(`${prefix}-01-01`))
@@ -81,13 +93,18 @@ export function activityYear(activity: Activity, year: number): ActivityYear {
   return { start, end, weeks }
 }
 
-/** Format a UTC day using the calendar's month labels. */
+/** Formats a timestamp as a UTC day followed by the Spanish month abbreviation. */
 export function shortDate(time: number) {
   const date = new Date(time)
   return `${date.getUTCDate()} ${MONTH_LABELS[date.getUTCMonth()]}`
 }
 
-/** Fit weeks into as few balanced bands as possible without losing any days. */
+/**
+ * Groups consecutive weeks into the fewest bands that fit the terminal width.
+ *
+ * @param width - The number of columns available for weeks, excluding the weekday labels.
+ * @param weekdayWidth - The number of columns reserved for weekday labels, included in the returned cell offsets.
+ */
 export function chartBands(width: number, weeks: readonly ActivityWeek[], weekdayWidth = WEEKDAY_WIDTH) {
   const capacity = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1
   const count = Math.ceil(weeks.length / capacity)
@@ -98,7 +115,7 @@ export function chartBands(width: number, weeks: readonly ActivityWeek[], weekda
     let end = ideal
     let distance = Infinity
     if (remaining > 1) {
-      // Prefer a nearby month boundary, but reserve space for the remaining bands.
+      // Prefer a nearby month boundary without leaving the remaining bands empty or over capacity.
       const min = Math.max(start + 1, weeks.length - (remaining - 1) * capacity, ideal - 2)
       const max = Math.min(start + capacity, weeks.length - (remaining - 1), ideal + 2)
       for (let at = min; at <= max; at++) {
@@ -115,7 +132,7 @@ export function chartBands(width: number, weeks: readonly ActivityWeek[], weekda
 
 function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth: number) {
   const boundaries = weeks.map(({ month }, week) => week > 0 && month !== weeks[week - 1].month)
-  // Preserve wider day blocks; month gaps use only the remaining columns.
+  // Allocate width to day cells first; month separators use only the remaining columns.
   const cellWidth = Math.min(MAX_CELL_WIDTH, Math.max(1, Math.floor(width / weeks.length)))
   let spare = width - weeks.length * cellWidth
   let position = 0
@@ -132,7 +149,7 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
 
   const axis = Array.from({ length: Math.min(width, Math.max(position, 3)) }, () => " ")
   let nextStart = axis.length
-  // Give newer month labels priority when the terminal is too narrow for all of them.
+  // Place newer labels first so that they take precedence when month labels would overlap.
   for (let week = weeks.length - 1; week >= 0; week--) {
     if (week !== 0 && !boundaries[week]) continue
     const label = MONTH_LABELS[weeks[week].month]

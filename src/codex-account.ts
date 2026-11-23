@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { version } from "../package.json"
 
+/** A daily token total with its date in `YYYY-MM-DD` format. */
 export type UsageBucket = {
   startDate: string
   tokens: number
@@ -20,6 +21,7 @@ export type CodexUsage = {
   dailyUsageBuckets: UsageBucket[]
 }
 
+/** A usage window with its reset time in Unix milliseconds, or null when unavailable. */
 export type QuotaWindow = {
   used: number
   resetAt: number | null
@@ -40,21 +42,24 @@ const APP_SERVER_ARGS = ["app-server"]
 function codexCommand() {
   if (process.platform !== "win32") return { command: "codex", args: APP_SERVER_ARGS }
 
-  // The npm shim is a batch file. Prefer its JS entrypoint so no shell is needed.
+  // Bypass the Windows npm batch shim by invoking its JavaScript entry point directly.
   const entry = process.env.APPDATA
     ? join(process.env.APPDATA, "npm", "node_modules", "@openai", "codex", "bin", "codex.js")
     : undefined
 
   if (entry && existsSync(entry)) return { command: "node", args: [entry, ...APP_SERVER_ARGS] }
 
-  // Other Windows installations can expose either an executable or a batch shim on PATH.
-  // This command is fixed; do not interpolate user input into it.
+  // cmd.exe resolves both executables and batch shims on PATH. Keep its command string free of user input.
   return {
     command: process.env.ComSpec || "cmd.exe",
     args: ["/d", "/s", "/c", "codex app-server"],
   }
 }
 
+/**
+ * Runs one account request over the app-server's newline-delimited JSON transport.
+ * Closes the transport and requests child process termination when the request settles.
+ */
 function readCodexAccount<T>(
   method: "account/usage/read" | "account/rateLimits/read",
   decode: (result: unknown) => T,
@@ -105,7 +110,7 @@ function readCodexAccount<T>(
       try {
         input = JSON.parse(line)
       } catch {
-        // Ignore non-protocol output. The timeout bounds the wait for a valid response.
+        // Tolerate non-JSON output without extending the request deadline.
         return
       }
 
@@ -116,7 +121,7 @@ function readCodexAccount<T>(
           return
         }
         initialized = true
-        // The app-server requires this notification before accepting account requests.
+        // Complete the initialization handshake before issuing the account request.
         send({ method: "initialized", params: {} })
         send({ method, id: READ_ID })
         return
@@ -151,12 +156,12 @@ function readCodexAccount<T>(
   })
 }
 
-/** Read account activity without starting a model turn. Availability varies by Codex release. */
+/** Reads account activity without starting a model turn. Endpoint availability depends on the installed Codex release. */
 export async function readUsage(signal: AbortSignal): Promise<CodexUsage> {
   return readCodexAccount("account/usage/read", decodeUsage, signal)
 }
 
-/** Read the rate-limit snapshot independently of account activity. */
+/** Reads the Codex rate-limit snapshot without querying account activity. */
 export async function readQuota(signal: AbortSignal): Promise<CodexQuota> {
   return readCodexAccount("account/rateLimits/read", decodeQuota, signal)
 }
@@ -169,7 +174,11 @@ function finiteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value)
 }
 
-/** Normalize untrusted app-server activity data before it reaches the UI. */
+/**
+ * Validates the account usage response and normalizes unavailable summary metrics.
+ *
+ * @throws An error if the response lacks the expected `lifetimeTokens` field in its summary.
+ */
 export function decodeUsage(value: unknown): CodexUsage {
   const result = asRecord(value)
   const summary = asRecord(result.summary)
@@ -177,7 +186,7 @@ export function decodeUsage(value: unknown): CodexUsage {
     throw new Error("Codex returned an unsupported usage response")
   }
 
-  // Codex uses null for unavailable metrics; zero would imply measured inactivity.
+  // Preserve zero as a measured value; use null for missing or invalid metrics.
   const nonnegative = (value: unknown) => (finiteNumber(value) && value >= 0 ? value : null)
   const buckets: unknown[] = Array.isArray(result.dailyUsageBuckets) ? result.dailyUsageBuckets : []
   const dailyUsageBuckets = buckets.flatMap((bucket) => {
@@ -197,11 +206,11 @@ export function decodeUsage(value: unknown): CodexUsage {
   }
 }
 
-/** Support both named limit buckets and the older single-bucket response. */
+/** Normalizes the named or legacy Codex rate-limit bucket and identifies each window by duration. */
 export function decodeQuota(value: unknown): CodexQuota {
   const result = asRecord(value)
   const legacy = asRecord(result.rateLimits)
-  // Do not show another product's usage as Codex usage.
+  // Accept an unnamed legacy bucket for compatibility, but reject one explicitly labeled for another product.
   const bucket = asRecord(
     asRecord(result.rateLimitsByLimitId).codex ??
       (legacy.limitId == null || legacy.limitId === "codex" ? legacy : null),
@@ -210,7 +219,7 @@ export function decodeQuota(value: unknown): CodexQuota {
   function readWindow(value: unknown) {
     const { usedPercent, windowDurationMins, resetsAt } = asRecord(value)
     if (!finiteNumber(usedPercent) || !finiteNumber(windowDurationMins)) return null
-    // The app-server reports Unix seconds, while Date.now() and the UI use milliseconds.
+    // Convert the server's Unix seconds to milliseconds for comparisons with Date.now().
     const resetAt = finiteNumber(resetsAt) ? resetsAt * 1000 : NaN
     return {
       minutes: windowDurationMins,
