@@ -1,5 +1,11 @@
 # Codex Account Activity for OpenCode
 
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2-5E4AE3?logo=opencode&logoColor=white)](https://opencode.ai/docs/build/plugins)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![SolidJS](https://img.shields.io/badge/SolidJS-1.9.17-2C4F7C?logo=solid&logoColor=white)](https://www.solidjs.com/)
+[![OpenTUI](https://img.shields.io/badge/OpenTUI-0.8.4-20232A)](https://github.com/anomalyco/opentui)
+[![Bun](https://img.shields.io/badge/Bun-1.4.4-f9f1e1?logo=bun&logoColor=000)](https://bun.sh/)
+
 An unofficial **OpenCode V2 terminal plugin**. The session sidebar shows Codex account statistics, a daily token
 heatmap, the five-hour and weekly usage windows when available, and the current session's subagents with their model
 and reasoning effort. The interface is in Spanish. It does not extend the Desktop GUI.
