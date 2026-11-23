@@ -57,8 +57,15 @@ npm pack --dry-run
 ```
 
 GitHub Actions runs these checks on Windows, Ubuntu, and macOS without a signed-in Codex account.
-This covers dependency installation, static checks, unit tests, and packaging, not plugin loading in OpenCode or live
-account requests.
+On Ubuntu and macOS, CI also launches OpenCode **2.3.2** in an isolated terminal and checks that the sidebar renders
+the calendar and both quota windows using synthetic Codex app-server responses. This smoke test does not exercise
+live account requests or replace manual testing in a desktop terminal.
+
+To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.3.2** already installed:
+
+```sh
+python3 tests/smoke/opencode_sidebar.py "$(command -v opencode)"
+```
 
 `tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
 the Codex transport and response validation; `src/activity-calendar.ts` owns calendar and layout calculations;

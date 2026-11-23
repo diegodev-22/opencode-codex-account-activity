@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -45,3 +47,10 @@ jobs:
 
       - name: Check package contents
         run: npm pack --dry-run
+
+      - name: Smoke-test the OpenCode sidebar
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          npm install --prefix "$RUNNER_TEMP/opencode-smoke" --no-save --no-audit --no-fund @opencode/cli@2.3.2
+          python3 tests/smoke/opencode_sidebar.py "$RUNNER_TEMP/opencode-smoke/node_modules/.bin/opencode"
