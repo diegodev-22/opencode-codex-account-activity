@@ -1,0 +1,771 @@
+import { Plugin, type usePlugin } from "@opencode/plugin/tui"
+import { ScrollBoxRenderable, type BoxRenderable } from "@opentui/core"
+import { useTerminalDimensions } from "@opentui/solid"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  DAY_MS,
+  LEVEL_GLYPHS,
+  WEEKDAY_WIDTH,
+  activityHeatmap,
+  activityYear,
+  chartBands,
+  shortDate,
+  type ActivityDay,
+} from "./src/activity-calendar"
+import { readQuota, readUsage, type CodexQuota, type CodexUsage, type QuotaWindow } from "./src/codex-account"
+import { styleSidebarScrollbar } from "./src/sidebar-scrollbar"
+
+type TuiContext = ReturnType<typeof usePlugin>
+type Theme = TuiContext["theme"]
+type Activity = NonNullable<ReturnType<typeof activityHeatmap>>
+
+const ACTIVITY_INTERVAL_MS = 30 * 60_000
+const QUOTA_INTERVAL_MS = 60_000
+const QUOTA_EVENT_COOLDOWN_MS = 15_000
+const QUOTA_EVENT_DELAY_MS = 1_500
+const CLOCK_INTERVAL_MS = 1_000
+const QUOTA_BAR_WIDTH = 12
+const SIDEBAR_RIGHT_GUTTER = 2
+const COMPACT_TERMINAL_HEIGHT = 38
+const REFRESH_COMMAND_ID = "opencode.codex-account-activity.refresh"
+
+const PINK_DARK = {
+  accent: "#ff79b9",
+  levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"],
+}
+const PINK_LIGHT = {
+  accent: "#a82465",
+  levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"],
+}
+const syncTime = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", hour12: false })
+
+function record(value: unknown) {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
+}
+
+function quotaCountdown(resetAt: number | null, now: number, compact = false) {
+  if (resetAt === null) return compact ? "—" : "Reinicio sin hora"
+  const seconds = Math.ceil((resetAt - now) / 1000)
+  if (seconds <= 0) return compact ? "Verificando" : "Verificando reinicio"
+  const days = Math.floor(seconds / 86_400)
+  const hours = Math.floor(seconds / 3600) % 24
+  const minutes = Math.floor(seconds / 60) % 60
+  const remaining = [
+    days ? `${days}d` : "",
+    days || hours ? `${hours}h` : "",
+    days || hours || minutes ? `${minutes}m` : "",
+    `${seconds % 60}s`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+  return compact ? remaining : `Reinicio en ${remaining}`
+}
+
+function quotaBar(used: number, width = QUOTA_BAR_WIDTH) {
+  const fill = Math.round((Math.max(0, Math.min(100, used)) / 100) * width * 8)
+  const solid = Math.floor(fill / 8)
+  const partial = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][fill % 8]
+  return ["█".repeat(solid) + partial, "░".repeat(width - solid - Number(Boolean(partial)))]
+}
+
+function formatTokens(value: number | null) {
+  return value === null ? "—" : Math.round(value).toLocaleString()
+}
+
+function formatDuration(seconds: number | null) {
+  if (seconds === null || seconds <= 0) return "—"
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remainder = Math.floor(seconds % 60)
+  if (hours) return `${hours}h ${minutes}m ${remainder}s`
+  if (minutes) return `${minutes}m ${remainder}s`
+  return `${remainder}s`
+}
+
+function formatDays(days: number | null) {
+  return days === null ? "—" : `${days} ${days === 1 ? "día" : "días"}`
+}
+
+function pinkPalette(theme: Theme) {
+  // The system theme may follow a light terminal, where dark pink is more legible.
+  const { r, g, b } = theme.text.base
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? PINK_LIGHT : PINK_DARK
+}
+
+function measureWidth(setWidth: (width: number) => void, padding = 0) {
+  return function (this: BoxRenderable) {
+    const width = this.width - padding
+    if (width > 0) queueMicrotask(() => setWidth(width))
+  }
+}
+
+function MetricRow(props: { label: string; value: string; theme: Theme; width: number; primary?: boolean }) {
+  const stacked = () => props.label.length + 1 + props.value.length > props.width
+  return (
+    <box flexDirection={stacked() ? "column" : "row"} justifyContent="space-between" columnGap={1}>
+      <text fg={props.theme.text.muted} wrapMode="word">
+        {props.label}
+      </text>
+      <text
+        fg={props.primary ? pinkPalette(props.theme).accent : props.theme.text.base}
+        alignSelf={stacked() ? "flex-end" : "auto"}
+        flexShrink={0}
+        wrapMode="none"
+      >
+        <b>{props.value}</b>
+      </text>
+    </box>
+  )
+}
+
+function QuotaRow(props: {
+  label: string
+  window: QuotaWindow | null
+  now: number
+  inline: boolean
+  width: number
+  theme: Theme
+}) {
+  const accent = () => pinkPalette(props.theme).accent
+  const muted = () => props.theme.text.muted
+  const percent = () => `${(props.window?.used ?? 0).toLocaleString("es", { maximumFractionDigits: 2 })}%`
+  const countdownWidth = 15
+  const barWidth = () =>
+    Math.max(
+      0,
+      Math.min(
+        props.inline ? 7 : QUOTA_BAR_WIDTH,
+        props.width - props.label.length - percent().length - 2 - (props.inline ? countdownWidth + 1 : 0),
+      ),
+    )
+  const bar = createMemo(() => quotaBar(props.window?.used ?? 0, barWidth()))
+  const countdown = () => {
+    const full = quotaCountdown(props.window?.resetAt ?? null, props.now)
+    return full.length <= props.width ? full : quotaCountdown(props.window?.resetAt ?? null, props.now, true)
+  }
+
+  return (
+    <box flexDirection="column">
+      <box flexDirection="row" justifyContent="space-between" columnGap={1}>
+        <text fg={props.theme.text.base}>
+          <b>{props.label}</b>
+        </text>
+        <Show when={props.window} fallback={<text fg={muted()}>No disponible</text>}>
+          {(window) => (
+            <box flexDirection="row" columnGap={1} flexShrink={0}>
+              <text fg={props.theme.text.base} flexShrink={0} wrapMode="none">
+                <span style={{ fg: accent() }}>{bar()[0]}</span>
+                <span style={{ fg: muted() }}>{bar()[1]}</span>
+                {(barWidth() ? " " : "") + percent()}
+              </text>
+              <Show when={props.inline}>
+                <text fg={muted()} width={countdownWidth} wrapMode="none" textAlign="right">
+                  {quotaCountdown(window().resetAt, props.now, true)}
+                </text>
+              </Show>
+            </box>
+          )}
+        </Show>
+      </box>
+      <Show when={!props.inline && props.window}>
+        <text fg={muted()} alignSelf="flex-end" wrapMode="none">
+          {countdown()}
+        </text>
+      </Show>
+    </box>
+  )
+}
+
+function QuotaPanel(props: {
+  quota: CodexQuota | null
+  error: boolean
+  now: number
+  width: number
+  short: boolean
+  theme: Theme
+}) {
+  const inline = () => props.short && props.width >= 33
+  const muted = () => props.theme.text.muted
+  const accent = () => pinkPalette(props.theme).accent
+  const warning = () => props.theme.text.feedback.warning.base
+  return (
+    <box flexDirection="column" gap={props.short ? 0 : 1}>
+      <box flexDirection="row" justifyContent="space-between" columnGap={1}>
+        <text fg={accent()}>
+          <b>Límites de Codex</b>
+        </text>
+        <Show when={props.quota && props.width >= 20}>
+          <text fg={muted()} flexShrink={0}>
+            {inline() ? "Reinicio" : "Uso"}
+          </text>
+        </Show>
+      </box>
+      <Show
+        when={props.quota}
+        fallback={
+          <text fg={props.error ? warning() : muted()}>
+            {props.error ? "No se pudieron consultar los límites" : "Consultando límites…"}
+          </text>
+        }
+      >
+        {(snapshot) => (
+          <box flexDirection="column" gap={props.short ? 0 : 1}>
+            <QuotaRow
+              label="5 horas"
+              window={snapshot().fiveHours}
+              now={props.now}
+              inline={inline()}
+              width={props.width}
+              theme={props.theme}
+            />
+            <QuotaRow
+              label="Semanal"
+              window={snapshot().weekly}
+              now={props.now}
+              inline={inline()}
+              width={props.width}
+              theme={props.theme}
+            />
+            <Show when={props.error}>
+              <text fg={warning()}>Sin actualizar · último dato</text>
+            </Show>
+          </box>
+        )}
+      </Show>
+    </box>
+  )
+}
+
+type SessionCache = TuiContext["data"]["session"]
+type SubagentState = "running" | "succeeded" | "failed" | "interrupted" | "waiting"
+type SubagentModel = { id: string; providerID: string; variant?: string }
+
+const SUBAGENT_STATES = {
+  running: "En curso",
+  succeeded: "Completado",
+  failed: "Error",
+  interrupted: "Interrumpido",
+  waiting: "En espera",
+} satisfies Record<SubagentState, string>
+
+function requestedModel(value: unknown): SubagentModel | undefined {
+  if (typeof value !== "string") return
+  const [ref, variant] = value.split("#", 2)
+  const separator = ref.indexOf("/")
+  if (separator < 1 || separator === ref.length - 1) return
+  return {
+    providerID: ref.slice(0, separator),
+    id: ref.slice(separator + 1),
+    ...(variant ? { variant } : {}),
+  }
+}
+
+function taskTitle(title: string, model: string, effort: string) {
+  if (!effort) return title
+  // Strip only trailing metadata that matches the selected variant, not words inside the task.
+  const efforts: Record<string, string[]> = {
+    low: ["low", "bajo", "baja"],
+    medium: ["medium", "medio", "media"],
+    high: ["high", "alto", "alta"],
+    xhigh: ["xhigh", "extra high", "very high", "muy alto"],
+    max: ["max", "maximum", "máximo"],
+  }
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const variant = effort.toLowerCase()
+  const effortLabels = Object.hasOwn(efforts, variant) ? efforts[variant] : [effort]
+  const modelLabels = [model, model.replace(/^gpt-\d+(?:\.\d+)?-/i, "").replace(/[-_]/g, " ")].filter(Boolean)
+  const details = [
+    ...effortLabels.map(escape),
+    ...modelLabels.flatMap((label) =>
+      effortLabels.map((variant) => `${escape(label)}\\s*(?:[·#|—–-]\\s*|\\s+)${escape(variant)}`),
+    ),
+  ]
+  const suffix = new RegExp(`\\s*[·|—–-]\\s*(?:${details.join("|")})$`, "i")
+  return title.replace(suffix, "").trim()
+}
+
+function subagentEntries(sessions: SessionCache, sessionID: string) {
+  const followups = new Map<string, Map<string, { description?: string; model?: SubagentModel }>>()
+
+  function taskFor(parentID: string, childID: string) {
+    // Index each parent's tool calls once; multiple children can share the same transcript.
+    let tasks = followups.get(parentID)
+    if (!tasks) {
+      tasks = new Map()
+      followups.set(parentID, tasks)
+      const messages = sessions.message.list(parentID)
+      for (const message of messages) {
+        if (message.type !== "assistant") continue
+        for (const part of message.content) {
+          if (part.type !== "tool" || part.name !== "subagent" || part.state.status === "streaming") continue
+          const input = record(part.state.input)
+          const metadata = record(part.state.metadata)
+          const id =
+            metadata.sessionID ?? metadata.sessionId ?? (part.state.status !== "error" ? input.sessionID : undefined)
+          if (typeof id !== "string") continue
+          const { description, model } = input
+          tasks.set(id, {
+            ...(typeof description === "string" && description.trim() ? { description } : {}),
+            model: requestedModel(model),
+          })
+        }
+      }
+    }
+    return tasks.get(childID)
+  }
+
+  return sessions
+    .family(sessionID)
+    .flatMap((id) => {
+      const child = sessions.get(id)
+      if (!child?.parentID || child.time.archived != null) return []
+      const state: SubagentState = sessions.status(id) === "running" ? "running" : (child.outcome ?? "waiting")
+      const task = taskFor(child.parentID, id)
+      const title = (task?.description ?? child.title ?? "").replace(/\s+/g, " ").trim()
+      const assistant = sessions.message.list(id).findLast((message) => message.type === "assistant")
+      // A reused child may still have a reply from a run with a different model.
+      const inCurrentRun = assistant && assistant.time.created >= (child.time.busy ?? 0)
+      const model = (state !== "running" || inCurrentRun ? assistant?.model : undefined) ?? child.model ?? task?.model
+      return [
+        {
+          id,
+          name: child.agent || "Subagente",
+          title: taskTitle(title, model?.id ?? "", model?.variant ?? "") || "Tarea sin título",
+          model: model?.id ?? "modelo sin dato",
+          effort: model?.variant ?? "predeterminado",
+          state,
+          updated: child.time.updated,
+        },
+      ]
+    })
+    .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || b.updated - a.updated)
+}
+
+function SubagentPanel(props: { sessionID: string; context: TuiContext; width: number; short: boolean }) {
+  const entries = createMemo(() => subagentEntries(props.context.data.session, props.sessionID))
+  const active = createMemo(() => entries().filter((entry) => entry.state === "running").length)
+  const theme = () => props.context.theme
+  const muted = () => theme().text.muted
+  const accent = () => pinkPalette(theme()).accent
+
+  function stateColor(state: SubagentState) {
+    if (state === "running") return accent()
+    if (state === "failed" || state === "interrupted") return theme().text.feedback.warning.base
+    return muted()
+  }
+
+  function renderEntries() {
+    return (
+      <For each={entries()}>
+        {(entry, index) => (
+          <box
+            flexDirection="column"
+            marginTop={index() > 0 && !props.short ? 1 : 0}
+            onMouseUp={(event) => {
+              if (event.button === 0 && entry.id !== props.sessionID) {
+                props.context.ui.router.navigate({ type: "session", sessionID: entry.id })
+              }
+            }}
+          >
+            <box flexDirection="row" justifyContent="space-between" columnGap={1}>
+              <text fg={theme().text.base} selectable={false} wrapMode="none" truncate>
+                <span style={{ fg: stateColor(entry.state) }}>{entry.state === "running" ? "● " : "○ "}</span>
+                <b>{entry.name}</b>
+              </text>
+              <text fg={stateColor(entry.state)} flexShrink={0} selectable={false} wrapMode="none">
+                {SUBAGENT_STATES[entry.state]}
+              </text>
+            </box>
+            <text fg={muted()} selectable={false} wrapMode="none" truncate>
+              {`${entry.model} · ${entry.effort}`}
+            </text>
+            <text fg={muted()} selectable={false} wrapMode="word">
+              {entry.title}
+            </text>
+          </box>
+        )}
+      </For>
+    )
+  }
+
+  return (
+    <Show when={entries().length > 0 || !props.short}>
+      <box flexDirection="column" gap={props.short ? 0 : 1}>
+        <box flexDirection={props.width >= 23 ? "row" : "column"} justifyContent="space-between" columnGap={1}>
+          <text fg={accent()}>
+            <b>Subagentes</b>
+          </text>
+          <Show when={entries().length > 0}>
+            <text fg={theme().text.base} flexShrink={0} wrapMode="none">
+              {active()} en curso
+            </text>
+          </Show>
+        </box>
+        <Show when={entries().length > 0} fallback={<text fg={muted()}>Aún no hay subagentes</text>}>
+          <box flexDirection="column">{renderEntries()}</box>
+        </Show>
+      </box>
+    </Show>
+  )
+}
+
+function ActivityChart(props: { chart: Activity; theme: Theme; width: number; short: boolean }) {
+  const [selectedYear, setSelectedYear] = createSignal<number>()
+  const [hovered, setHovered] = createSignal<ActivityDay | null>(null)
+  const year = () =>
+    Math.max(props.chart.firstYear, Math.min(props.chart.latestYear, selectedYear() ?? props.chart.latestYear))
+  const page = createMemo(() => activityYear(props.chart, year()))
+  const weekdayWidth = () => (props.width < 18 ? 2 : WEEKDAY_WIDTH)
+  const bands = createMemo(() => chartBands(props.width - weekdayWidth(), page().weeks, weekdayWidth()))
+  const dateRange = () => {
+    const { start, end } = page()
+    return start === end ? shortDate(start) : `${shortDate(start)} – ${shortDate(end)}`
+  }
+  const title = () => {
+    const day = hovered()
+    return day ? shortDate(day.date) : "Actividad diaria"
+  }
+  const subtitle = () => {
+    const day = hovered()
+    return day ? `${formatTokens(day.tokens)} tokens` : dateRange()
+  }
+  const fits = () => props.width >= title().length + 1 + subtitle().length
+  const muted = () => props.theme.text.muted
+  const accent = () => pinkPalette(props.theme).accent
+  const yearLimit = (direction: number) => (direction < 0 ? props.chart.firstYear : props.chart.latestYear)
+
+  function yearArrow(direction: number) {
+    const enabled = () => year() !== yearLimit(direction)
+    return (
+      <text
+        fg={enabled() ? accent() : muted()}
+        selectable={false}
+        width={3}
+        textAlign="center"
+        onMouseUp={(event) => {
+          if (event.button !== 0 || !enabled()) return
+          const next = year() + direction
+          setHovered(null)
+          setSelectedYear(next === props.chart.latestYear ? undefined : next)
+        }}
+      >
+        {direction < 0 ? "‹" : "›"}
+      </text>
+    )
+  }
+
+  return (
+    <box flexDirection="column" gap={props.short ? 0 : 1} width="100%">
+      <box flexDirection="column">
+        <box flexDirection={fits() ? "row" : "column"} justifyContent="space-between" columnGap={1}>
+          <text fg={accent()}>
+            <b>{title()}</b>
+          </text>
+          <text fg={muted()} flexShrink={0} wrapMode="none" truncate>
+            {subtitle()}
+          </text>
+        </box>
+        <Show when={props.chart.firstYear !== props.chart.latestYear}>
+          <box flexDirection="row" alignSelf="flex-end" columnGap={1}>
+            {yearArrow(-1)}
+            <text fg={props.theme.text.base}>
+              <b>{year()}</b>
+            </text>
+            {yearArrow(1)}
+          </box>
+        </Show>
+      </box>
+      <box flexDirection="column" gap={1} width="100%">
+        <For each={bands()}>
+          {(band) => (
+            <box flexDirection="column">
+              <text fg={muted()} wrapMode="none">
+                {" ".repeat(weekdayWidth()) + band.axis}
+              </text>
+              <For each={band.rows}>
+                {(row) => (
+                  <text
+                    fg={muted()}
+                    wrapMode="none"
+                    selectable={false}
+                    onMouseMove={(event) => {
+                      if (!event.currentTarget) return
+                      const x = event.x - event.currentTarget.x
+                      const cell = row.cells.find(({ start }) => x >= start && x < start + band.cellWidth)
+                      setHovered(cell?.day ?? null)
+                    }}
+                    onMouseOut={() => setHovered(null)}
+                  >
+                    {row.label.padEnd(weekdayWidth())}
+                    <For each={row.cells}>
+                      {({ day, gap }) => (
+                        <span style={{ fg: day?.level ? pinkPalette(props.theme).levels[day.level - 1] : muted() }}>
+                          {gap +
+                            (day?.level
+                              ? LEVEL_GLYPHS[day.level].repeat(band.cellWidth)
+                              : (day ? LEVEL_GLYPHS[0] : " ").padEnd(band.cellWidth))}
+                        </span>
+                      )}
+                    </For>
+                  </text>
+                )}
+              </For>
+            </box>
+          )}
+        </For>
+      </box>
+    </box>
+  )
+}
+
+export default Plugin.define({
+  id: "opencode.codex-account-activity",
+  setup(context) {
+    const abort = new AbortController()
+    const [usage, setUsage] = createSignal<CodexUsage | null>(null)
+    const [loading, setLoading] = createSignal(true)
+    const [error, setError] = createSignal("")
+    const [updatedAt, setUpdatedAt] = createSignal(0)
+    const [quota, setQuota] = createSignal<CodexQuota | null>(null)
+    const [quotaError, setQuotaError] = createSignal(false)
+    const [now, setNow] = createSignal(Date.now())
+    const utcDay = createMemo(() => Math.floor(now() / DAY_MS) * DAY_MS)
+    const chart = createMemo(() => {
+      const current = usage()
+      return current ? activityHeatmap(current.dailyUsageBuckets, new Date(utcDay())) : null
+    })
+    // Each endpoint owns its own in-flight request, so one failure cannot hide the other section.
+    let activityJob: Promise<void> | undefined
+    let quotaJob: Promise<void> | undefined
+    let queuedQuota: ReturnType<typeof setTimeout> | undefined
+    let lastQuotaAttempt = 0
+    const checkedResets = new Set<number>()
+
+    function refresh() {
+      if (abort.signal.aborted) return
+      if (activityJob) return activityJob
+      setLoading(true)
+      setError("")
+      activityJob = readUsage(abort.signal)
+        .then((result) => {
+          if (abort.signal.aborted) return
+          setUsage(result)
+          setUpdatedAt(Date.now())
+        })
+        .catch(() => {
+          if (!abort.signal.aborted)
+            setError("No se pudieron leer las estadísticas. Revisa el inicio de sesión de Codex.")
+        })
+        .finally(() => {
+          activityJob = undefined
+          if (!abort.signal.aborted) setLoading(false)
+        })
+      return activityJob
+    }
+
+    function refreshQuota() {
+      if (abort.signal.aborted) return
+      clearTimeout(queuedQuota)
+      queuedQuota = undefined
+      if (quotaJob) return quotaJob
+      lastQuotaAttempt = Date.now()
+      quotaJob = readQuota(abort.signal)
+        .then((result) => {
+          if (abort.signal.aborted) return
+          setQuota(result)
+          setQuotaError(false)
+        })
+        .catch(() => {
+          if (!abort.signal.aborted) setQuotaError(true)
+        })
+        .finally(() => {
+          quotaJob = undefined
+        })
+      return quotaJob
+    }
+
+    function queueQuotaRefresh() {
+      if (abort.signal.aborted || queuedQuota) return
+      // Coalesce parallel session completions and give account usage time to settle.
+      queuedQuota = setTimeout(
+        () => {
+          queuedQuota = undefined
+          if (quotaJob) {
+            void quotaJob.then(queueQuotaRefresh)
+            return
+          }
+          void refreshQuota()
+        },
+        Math.max(QUOTA_EVENT_DELAY_MS, lastQuotaAttempt + QUOTA_EVENT_COOLDOWN_MS - Date.now()),
+      )
+    }
+
+    void refresh()
+    void refreshQuota()
+    const refreshTimer = setInterval(() => void refresh(), ACTIVITY_INTERVAL_MS)
+    const quotaTimer = setInterval(() => {
+      if (Date.now() - lastQuotaAttempt >= QUOTA_INTERVAL_MS) void refreshQuota()
+    }, QUOTA_EVENT_COOLDOWN_MS)
+    const clock = setInterval(() => {
+      const time = Date.now()
+      setNow(time)
+      const snapshot = quota()
+      for (const reset of [snapshot?.fiveHours?.resetAt, snapshot?.weekly?.resetAt]) {
+        if (reset != null && reset <= time && !checkedResets.has(reset)) {
+          checkedResets.add(reset)
+          queueQuotaRefresh()
+        }
+      }
+    }, CLOCK_INTERVAL_MS)
+    const stopSucceeded = context.data.on("session.execution.succeeded", queueQuotaRefresh)
+    const stopFailed = context.data.on("session.execution.failed", queueQuotaRefresh)
+
+    context.keymap.layer(() => ({
+      mode: "global",
+      priority: 10,
+      commands: [
+        {
+          id: REFRESH_COMMAND_ID,
+          title: "Actualizar actividad y límites de Codex",
+          group: "Codex",
+          palette: true,
+          slash: { name: "codex-activity" },
+          enabled: () => true,
+          run: async () => {
+            await Promise.all([refresh(), refreshQuota()])
+            if (abort.signal.aborted) return
+            const problem = error() || (quotaError() ? "No se pudieron actualizar los límites de Codex" : "")
+            context.ui.toast.show({
+              message: problem || "Actividad y límites de Codex actualizados",
+              variant: problem ? "warning" : "success",
+            })
+          },
+        },
+      ],
+      bindings: [REFRESH_COMMAND_ID],
+    }))
+
+    const stopSlot = context.ui.slot({
+      append: "sidebar.content",
+      render: (input) => {
+        const dimensions = useTerminalDimensions()
+        const short = () => dimensions().height < COMPACT_TERMINAL_HEIGHT
+        const [width, setWidth] = createSignal(35)
+        const [panel, setPanel] = createSignal<BoxRenderable>()
+        createEffect(() => {
+          const box = panel()
+          const theme = context.theme
+          if (!box) return
+          let disposed = false
+          let restore: (() => void) | undefined
+          // The ref can fire before its parent is attached or the host theme has settled.
+          queueMicrotask(() => {
+            // Resolve the constructor in the entry point so it is the host's OpenTUI instance.
+            if (!disposed && !box.isDestroyed) restore = styleSidebarScrollbar(box, theme, ScrollBoxRenderable)
+          })
+          onCleanup(() => {
+            disposed = true
+            restore?.()
+          })
+        })
+        return (
+          <box
+            ref={setPanel}
+            flexDirection="column"
+            gap={1}
+            paddingRight={SIDEBAR_RIGHT_GUTTER}
+            onSizeChange={measureWidth(setWidth, SIDEBAR_RIGHT_GUTTER)}
+          >
+            <text fg={pinkPalette(context.theme).accent}>
+              <b>Cuenta Codex</b>
+            </text>
+            <Show
+              when={usage()?.summary}
+              fallback={
+                <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
+                  {loading() ? "Consultando actividad…" : error()}
+                </text>
+              }
+            >
+              {(summary) => (
+                <box flexDirection="column" gap={1}>
+                  <box flexDirection="column">
+                    <MetricRow
+                      theme={context.theme}
+                      width={width()}
+                      primary
+                      label="Tokens de por vida"
+                      value={formatTokens(summary().lifetimeTokens)}
+                    />
+                    <MetricRow
+                      theme={context.theme}
+                      width={width()}
+                      label="Pico diario"
+                      value={formatTokens(summary().peakDailyTokens)}
+                    />
+                    <MetricRow
+                      theme={context.theme}
+                      width={width()}
+                      label="Tarea más larga"
+                      value={formatDuration(summary().longestRunningTurnSec)}
+                    />
+                    <MetricRow
+                      theme={context.theme}
+                      width={width()}
+                      label="Racha actual"
+                      value={formatDays(summary().currentStreakDays)}
+                    />
+                    <MetricRow
+                      theme={context.theme}
+                      width={width()}
+                      label="Mejor racha"
+                      value={formatDays(summary().longestStreakDays)}
+                    />
+                  </box>
+                  <Show
+                    when={chart()}
+                    fallback={<text fg={context.theme.text.muted}>Sin actividad diaria registrada</text>}
+                  >
+                    {(data) => <ActivityChart chart={data()} theme={context.theme} width={width()} short={short()} />}
+                  </Show>
+                  <box flexDirection="row" justifyContent="space-between" columnGap={1}>
+                    <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
+                      {loading() ? "Actualizando…" : error() ? "Sin actualizar" : "Actualizado"}
+                    </text>
+                    <Show when={!loading() && updatedAt()}>
+                      {(time) => (
+                        <text fg={context.theme.text.muted} flexShrink={0} wrapMode="none">
+                          {syncTime.format(time())}
+                        </text>
+                      )}
+                    </Show>
+                  </box>
+                </box>
+              )}
+            </Show>
+            <QuotaPanel
+              quota={quota()}
+              error={quotaError()}
+              now={now()}
+              theme={context.theme}
+              width={width()}
+              short={short()}
+            />
+            <SubagentPanel sessionID={input.sessionID} context={context} width={width()} short={short()} />
+          </box>
+        )
+      },
+    })
+
+    return () => {
+      abort.abort()
+      clearInterval(refreshTimer)
+      clearInterval(quotaTimer)
+      clearInterval(clock)
+      clearTimeout(queuedQuota)
+      stopSucceeded()
+      stopFailed()
+      stopSlot()
+    }
+  },
+})
