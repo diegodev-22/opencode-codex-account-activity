@@ -1,0 +1,69 @@
+# Codex Account Activity for OpenCode
+
+An unofficial **OpenCode V2 terminal plugin**. The session sidebar shows Codex account statistics, a daily token
+heatmap, the five-hour and weekly usage windows when available, and the current session's subagents with their model
+and reasoning effort. The interface is in Spanish. It does not extend the Desktop GUI.
+
+## Requirements
+
+- Verified on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Other versions and operating systems are
+  not yet in the tested compatibility matrix.
+- Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
+  authentication does not expose the same activity data.
+
+## Local installation
+
+Copy the complete plugin directory to `~/.config/opencode/plugins/codex-account-activity`. If you use `XDG_CONFIG_HOME`,
+put it under `$XDG_CONFIG_HOME/opencode/plugins/` instead. Add the relative entry to the existing `plugins` array in
+the global `cli.json`; keep any other settings or plugin entries.
+
+```json
+{
+  "plugins": ["./plugins/codex-account-activity"]
+}
+```
+
+Run `/reload`. Open a session and show the sidebar if it is hidden. Use `/codex-activity` to refresh account data;
+use the arrows to move between years and hover over a day for its token count. Click a subagent to open its session.
+
+## Data and compatibility
+
+- The plugin asks the locally installed Codex app-server for `account/usage/read` and `account/rateLimits/read`
+  over stdio. It does not read credential files, request OAuth tokens, or start model turns. Codex handles account
+  authentication and any network requests. Account snapshots stay in memory.
+- The subagent panel reads the connected OpenCode server's session data through the documented TUI plugin context.
+  Copying the plugin does not migrate that server's sessions.
+- Some metrics can be missing. Missing values are not treated as measured zeros. One failed account request does
+  not prevent the other section from updating, and a failed refresh leaves the last successful snapshot in place.
+- The scrollbar uses an optional OpenTUI compatibility adapter because the public slot API does not style host
+  scrollbars. If the adapter cannot recognize the host scrollbar, the native style and scrolling are left alone.
+
+## Development
+
+From this directory, using [Bun](https://bun.sh/):
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun run format:check
+bun test
+npm pack --dry-run
+```
+
+`tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
+the Codex transport and response validation; `src/activity-calendar.ts` owns calendar and layout calculations;
+`src/sidebar-scrollbar.ts` is the only module that accesses the host renderer internals. Comments explain
+protocol requirements and compatibility decisions rather than repeating what each line does.
+
+Before updating compatibility ranges, rerun the unit tests and load the packed plugin in the target OpenCode.
+Check small and large terminals, change calendar years, verify missing account data, and confirm that the same
+native scrollbar still moves the entire sidebar. See the [OpenCode plugin guide](https://opencode.ai/docs/build/plugins),
+[TUI plugin guide](https://opencode.ai/docs/build/plugins/cli), and
+[Codex app-server documentation](https://developers.openai.com/codex/app-server).
+
+See [Contributing](CONTRIBUTING.md) for the branch and commit conventions.
+
+## Release status
+
+This package is intentionally private and unpublished. A public release still needs an owner-selected license,
+confirmation that the npm package name is available, and compatibility testing on the intended platforms.
