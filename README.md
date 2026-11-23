@@ -12,8 +12,8 @@ and reasoning effort. The interface is in Spanish. It does not extend the Deskto
 
 ## Requirements
 
-- Verified on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Other versions and operating systems are
-  not yet in the tested compatibility matrix.
+- Verified interactively on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Interactive compatibility
+  on Linux and macOS, and with other versions, has not yet been verified.
 - Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
   authentication does not expose the same activity data.
 
@@ -55,6 +55,10 @@ bun run format:check
 bun test
 npm pack --dry-run
 ```
+
+GitHub Actions runs these checks on Windows, Ubuntu, and macOS without a signed-in Codex account.
+This covers dependency installation, static checks, unit tests, and packaging, not plugin loading in OpenCode or live
+account requests.
 
 `tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
 the Codex transport and response validation; `src/activity-calendar.ts` owns calendar and layout calculations;
