@@ -8,10 +8,11 @@ type Theme = ReturnType<typeof usePlugin>["theme"]
  *
  * @remarks
  * The public OpenCode slot API does not expose host scrollbar styling. This adapter checks for
- * the OpenTUI 0.8 renderer interface and leaves incompatible hosts unchanged.
+ * the expected OpenTUI 0.8 scrollbar internals and leaves hosts that lack them unchanged.
  *
  * @param ScrollBox - The scroll box constructor from the OpenTUI instance used by the host renderer.
- * @returns A callback that restores the previous palette, or undefined if no style was applied.
+ * @returns A callback that restores the previous palette only if the scrollbar is still using the applied colors,
+ * or undefined if no style was applied.
  */
 export function styleSidebarScrollbar(
   panel: BoxRenderable,

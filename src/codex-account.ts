@@ -4,12 +4,13 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { version } from "../package.json"
 
-/** A daily token total with its date in `YYYY-MM-DD` format. */
+/** A daily token total whose `YYYY-MM-DD` date is interpreted as UTC by the activity calendar. */
 export type UsageBucket = {
   startDate: string
   tokens: number
 }
 
+/** An account activity snapshot. A null summary metric is unavailable, not a measured zero. */
 export type CodexUsage = {
   summary: {
     lifetimeTokens: number | null
@@ -21,12 +22,15 @@ export type CodexUsage = {
   dailyUsageBuckets: UsageBucket[]
 }
 
-/** A usage window with its reset time in Unix milliseconds, or null when unavailable. */
+/** A single Codex rate-limit window after normalization. */
 export type QuotaWindow = {
+  /** Percentage of the window consumed, on a scale from 0 to 100 inclusive. */
   used: number
+  /** Reported reset time in Unix milliseconds, or null if there is no valid timestamp. */
   resetAt: number | null
 }
 
+/** A rate-limit snapshot. A null window means the response did not provide a usable entry for its duration. */
 export type CodexQuota = {
   fiveHours: QuotaWindow | null
   weekly: QuotaWindow | null
@@ -58,7 +62,10 @@ function codexCommand() {
 
 /**
  * Runs one account request over the app-server's newline-delimited JSON transport.
- * Closes the transport and requests child process termination when the request settles.
+ *
+ * @remarks
+ * Each request owns a fresh app-server process, and the deadline covers both initialization and the account read.
+ * When the request settles, the client closes the transport and requests termination if the child is still running.
  */
 function readCodexAccount<T>(
   method: "account/usage/read" | "account/rateLimits/read",
@@ -79,6 +86,7 @@ function readCodexAccount<T>(
     const timeout = setTimeout(() => fail(new Error("Codex app-server timed out")), REQUEST_TIMEOUT_MS)
     const abort = () => fail(new Error("Codex request cancelled"))
 
+    // Mark the request complete before closing streams, which can trigger further events.
     function cleanup() {
       finished = true
       clearTimeout(timeout)
@@ -177,6 +185,10 @@ function finiteNumber(value: unknown): value is number {
 /**
  * Validates the account usage response and normalizes unavailable summary metrics.
  *
+ * @remarks
+ * This decoder validates bucket field types. Calendar date validity, duplicate dates, and chart eligibility
+ * are handled by the activity calendar.
+ *
  * @throws An error if the response lacks the expected `lifetimeTokens` field in its summary.
  */
 export function decodeUsage(value: unknown): CodexUsage {
@@ -230,6 +242,7 @@ export function decodeQuota(value: unknown): CodexQuota {
     }
   }
 
+  // Window duration identifies the limit; primary and secondary are not fixed duration labels.
   const windows = [readWindow(bucket.primary), readWindow(bucket.secondary)]
   return {
     fiveHours: windows.find((entry) => entry?.minutes === FIVE_HOUR_WINDOW_MINUTES)?.window ?? null,

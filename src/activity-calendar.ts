@@ -2,6 +2,7 @@ import type { UsageBucket } from "./codex-account"
 
 export const DAY_MS = 86_400_000
 export const WEEKDAY_WIDTH = 3
+/** Calendar glyphs in increasing intensity order, starting with the marker for a day without recorded activity. */
 export const LEVEL_GLYPHS = ["·", "░", "▒", "▓", "█"] as const
 
 const DAYS_PER_WEEK = 7
@@ -18,7 +19,7 @@ type Activity = {
   peak: number
 }
 
-/** A visible UTC day, with its timestamp in milliseconds and its index into the intensity palette. */
+/** A visible UTC day, with its timestamp in milliseconds and its intensity level (zero means no recorded activity). */
 export type ActivityDay = { date: number; tokens: number; level: number }
 type ActivityWeek = { month: number; days: ReadonlyArray<ActivityDay | null> }
 type ActivityYear = { start: number; end: number; weeks: ActivityWeek[] }
@@ -81,6 +82,7 @@ export function activityYear(activity: Activity, year: number): ActivityYear {
   const weeks = Array.from({ length: Math.floor((end - firstSunday) / weekMs) + 1 }, (_, week) => {
     const sunday = firstSunday + week * weekMs
     return {
+      // Label a clipped opening week by its first visible day, not by the preceding Sunday.
       month: new Date(Math.max(sunday, start)).getUTCMonth(),
       days: Array.from({ length: DAYS_PER_WEEK }, (_, day) => {
         const date = sunday + day * DAY_MS
@@ -102,8 +104,12 @@ export function shortDate(time: number) {
 /**
  * Groups consecutive weeks into the fewest bands that fit the terminal width.
  *
+ * @remarks
+ * Month labels and day cells share the same column grid. Cell starts are measured from the beginning
+ * of the rendered row, including the weekday label, so they can also be used for mouse hit testing.
+ *
  * @param width - The number of columns available for weeks, excluding the weekday labels.
- * @param weekdayWidth - The number of columns reserved for weekday labels, included in the returned cell offsets.
+ * @param weekdayWidth - The number of columns reserved for weekday labels.
  */
 export function chartBands(width: number, weeks: readonly ActivityWeek[], weekdayWidth = WEEKDAY_WIDTH) {
   const capacity = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1
