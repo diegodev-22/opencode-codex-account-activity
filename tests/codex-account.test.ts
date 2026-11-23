@@ -57,6 +57,7 @@ describe("Codex rate limits", () => {
 })
 
 test("aborted reads reject before starting Codex", async () => {
+  // A pre-aborted signal keeps this test independent of any installed Codex CLI or signed-in account.
   const signal = AbortSignal.abort(new Error("Plugin reloaded"))
   await expect(readUsage(signal)).rejects.toThrow("Plugin reloaded")
   await expect(readQuota(signal)).rejects.toThrow("Plugin reloaded")
