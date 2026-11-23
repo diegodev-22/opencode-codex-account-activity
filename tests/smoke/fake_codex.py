@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Serve synthetic account snapshots over the Codex app-server stdio protocol."""
+"""Emulate one Codex app-server account read over standard I/O.
+
+The smoke test installs this fixture as ``codex`` on its temporary PATH.
+Invoke it as ``codex app-server``. It serves synthetic data only and
+does not access the network or read credentials.
+"""
 
 import json
 import sys
@@ -7,7 +12,7 @@ from datetime import UTC, datetime
 
 
 def read_message(method):
-    """Require the expected protocol message before advancing the handshake."""
+    """Read a JSON line and require the specified handshake method."""
     message = json.loads(sys.stdin.readline())
     if message["method"] != method:
         raise ValueError(f"Expected {method}, received {message['method']}")
@@ -15,17 +20,20 @@ def read_message(method):
 
 
 def respond(request, result):
+    """Send a JSON response with the request ID and flush standard output."""
     print(json.dumps({"id": request["id"], "result": result}), flush=True)
 
 
 def main():
+    """Complete the handshake and respond to one account request."""
     if sys.argv[1:] != ["app-server"]:
         raise SystemExit("This fixture only supports codex app-server")
 
     respond(read_message("initialize"), {})
     read_message("initialized")
 
-    # Use a current UTC bucket so the latest calendar page contains activity regardless of the run date.
+    # Use the current UTC date so the initial calendar page contains
+    # activity regardless of when the test runs.
     today = datetime.now(UTC).date().isoformat()
     snapshots = {
         "account/usage/read": {

@@ -1,4 +1,10 @@
-"""Verify that the OpenCode TUI loads the plugin and renders synthetic account data."""
+"""Verify that the OpenCode sidebar renders synthetic Codex account data.
+
+Run ``python3 tests/smoke/opencode_sidebar.py /path/to/opencode`` on
+Linux or macOS. The test creates a temporary profile and an empty
+session on a private server. It does not submit a model prompt or
+check a live Codex account.
+"""
 
 import base64
 import errno
@@ -27,11 +33,17 @@ TIMEOUT_SECONDS = 90
 TERMINAL_TAIL_BYTES = 128 * 1024
 SERVER_ADDRESS = re.compile(rb"server listening on (http://127\.0\.0\.1:\d+)\r?\n")
 TERMINAL_SEQUENCES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+# Match labels and fixture values to distinguish populated panels
+# from loading or error states.
 EXPECTED_TEXT = ("Cuenta Codex", "Actividad diaria", "731", "Límites de Codex", "37%", "68%")
 
 
 def prepare_environment(root):
-    """Keep config, session state, and the synthetic Codex executable outside the user's profile."""
+    """Build an isolated environment for the server and terminal client.
+
+    Put the Codex fixture first on PATH so the plugin exercises normal
+    executable lookup without using a separately installed Codex CLI.
+    """
     config = root / "config" / "opencode"
     config.mkdir(parents=True)
     (config / "cli.json").write_text(
@@ -54,7 +66,8 @@ def prepare_environment(root):
     home = root / "home"
     home.mkdir()
 
-    # Do not forward credentials, OpenCode overrides, or provider settings from the runner.
+    # Build the environment from an allowlist rather than inheriting
+    # credentials, profile overrides, or provider settings.
     return {
         "HOME": str(home),
         "PATH": os.pathsep.join((str(bin_dir), os.environ["PATH"])),
@@ -69,7 +82,11 @@ def prepare_environment(root):
 
 
 def wait_for_server(pipe):
-    """Read the loopback address of the private server without logging its password."""
+    """Return the private server's loopback URL from its startup output.
+
+    Report only the missing address on failure because startup output
+    can include the server password.
+    """
     deadline = time.monotonic() + 30
     output = b""
     while (remaining := deadline - time.monotonic()) > 0:
@@ -85,10 +102,10 @@ def wait_for_server(pipe):
 
 
 def create_session(address, project, password):
-    """Create an empty session so the TUI can open its sidebar without submitting a model prompt."""
+    """Return the ID of a new empty session without invoking a model."""
     auth = base64.b64encode(f"opencode:{password}".encode()).decode("ascii")
     server = urlsplit(address)
-    # Connect directly to loopback, regardless of any proxy configuration on the runner.
+    # Bypass runner proxy settings when connecting to loopback.
     connection = HTTPConnection(server.hostname, server.port, timeout=20)
     try:
         connection.request(
@@ -106,7 +123,11 @@ def create_session(address, project, password):
 
 
 def wait_for_sidebar(terminal):
-    """Read terminal output until every expected sidebar label and value has been drawn."""
+    """Wait for every sidebar marker or report the missing ones.
+
+    Read from a pseudoterminal (PTY). Markers may arrive in separate
+    redraws, so scan the recent output and retain prior matches.
+    """
     deadline = time.monotonic() + TIMEOUT_SECONDS
     output = b""
     missing = set(EXPECTED_TEXT)
@@ -117,7 +138,7 @@ def wait_for_sidebar(terminal):
         try:
             chunk = os.read(terminal, 8192)
         except OSError as error:
-            # Linux reports EIO instead of an empty read when the PTY child exits.
+            # On Linux, a closed PTY peer can report EIO instead of EOF.
             if error.errno != errno.EIO:
                 raise
             break
@@ -129,16 +150,19 @@ def wait_for_sidebar(terminal):
 
     if missing:
         tail = TERMINAL_SEQUENCES.sub(b" ", output).decode("utf-8", errors="replace")[-3000:]
-        # Escape control characters rather than replaying the terminal stream in CI logs.
+        # Quote the diagnostic tail so CI logs do not interpret terminal
+        # control characters.
         raise SystemExit(f"Sidebar text not observed: {sorted(missing)}\nTerminal output tail: {tail!r}")
 
 
 def run_tui(binary, project, env, address, session_id):
+    """Open the empty session in a PTY and verify its sidebar content."""
     command = [str(binary), "--server", address, "--session", session_id]
     pid, terminal = pty.fork()
     if pid == 0:
         try:
-            # The automatic sidebar needs enough columns, and the chart and quota need vertical space.
+            # Allocate enough columns for the automatic sidebar and
+            # enough rows to display the chart and both quota windows.
             fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, struct.pack("HHHH", 72, 180, 0, 0))
             os.chdir(project)
             os.execve(binary, command, env)
@@ -150,7 +174,7 @@ def run_tui(binary, project, env, address, session_id):
         wait_for_sidebar(terminal)
         print("OpenCode rendered the activity chart and both synthetic quota windows.")
     finally:
-        # Terminate only the process group created for this PTY.
+        # Limit cleanup to the process group created for this PTY.
         try:
             os.killpg(pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -160,6 +184,12 @@ def run_tui(binary, project, env, address, session_id):
 
 
 def smoke_test(binary, root):
+    """Run the sidebar check against a dedicated OpenCode server.
+
+    Bind the server to an ephemeral loopback port to avoid the user's
+    background service. Stop it even if session creation or rendering
+    fails.
+    """
     env = prepare_environment(root)
     project = root / "project"
     project.mkdir()
@@ -186,7 +216,8 @@ def smoke_test(binary, root):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit(f"Usage: {sys.argv[0]} /path/to/opencode")
-    # Keep the npm-generated bin link intact: the packaged launcher may inspect how it was invoked.
+    # Preserve the npm-generated link because the launcher may inspect
+    # the path used to invoke it.
     opencode = Path(sys.argv[1]).absolute()
     with TemporaryDirectory(prefix="codex-activity-smoke-") as directory:
         smoke_test(opencode, Path(directory).resolve())
