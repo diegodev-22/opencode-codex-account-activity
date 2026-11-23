@@ -12,8 +12,8 @@ and reasoning effort. The interface is in Spanish. It does not extend the Deskto
 
 ## Requirements
 
-- Verified on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Other versions and operating systems are
-  not yet in the tested compatibility matrix.
+- Verified interactively on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Interactive compatibility
+  on Linux and macOS, and with other versions, has not yet been verified.
 - Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
   authentication does not expose the same activity data.
 
@@ -54,6 +54,17 @@ bun run typecheck
 bun run format:check
 bun test
 npm pack --dry-run
+```
+
+GitHub Actions runs these checks on Windows, Ubuntu, and macOS without a signed-in Codex account.
+On Ubuntu and macOS, CI also launches OpenCode **2.3.2** in an isolated terminal and checks that the sidebar renders
+the calendar and both quota windows using synthetic Codex app-server responses. This smoke test does not exercise
+live account requests or replace manual testing in a desktop terminal.
+
+To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.3.2** already installed:
+
+```sh
+python3 tests/smoke/opencode_sidebar.py "$(command -v opencode)"
 ```
 
 `tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
