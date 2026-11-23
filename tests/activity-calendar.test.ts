@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { activityHeatmap, activityYear, chartBands } from "../src/activity-calendar"
 
-// Use a fixed UTC clock and synthetic buckets to make calendar boundary cases reproducible.
+/** Builds a synthetic activity index with an explicit UTC reference date for reproducible tests. */
 function fixture(today = "2025-01-05T23:59:59Z") {
   const activity = activityHeatmap(
     [
@@ -18,6 +18,7 @@ function fixture(today = "2025-01-05T23:59:59Z") {
   return activity
 }
 
+/** Excludes alignment padding while retaining visible days with no recorded activity. */
 function visibleDays(page: ReturnType<typeof activityYear>) {
   return page.weeks.flatMap((week) => week.days).filter((day) => day !== null)
 }
@@ -27,6 +28,7 @@ describe("activity calendar", () => {
     const activity = fixture()
     expect(activity.firstYear).toBe(2023)
     expect(activity.latestYear).toBe(2025)
+    // The invalid and future buckets have larger totals, so accepting either would distort the shared intensity scale.
     expect(activity.peak).toBe(900)
     expect(activity.daily.size).toBe(3)
     expect(activity.daily.get(Date.parse("2024-02-29"))).toBe(900)
@@ -34,11 +36,13 @@ describe("activity calendar", () => {
 
   test("clips partial years, retains leap day, and advances at midnight UTC", () => {
     const activity = fixture()
+    // The visible range spans December 31, 2023 through January 5, 2025, leaving one complete leap year.
     expect(visibleDays(activityYear(activity, 2023))).toHaveLength(1)
     expect(visibleDays(activityYear(activity, 2024))).toHaveLength(366)
     expect(visibleDays(activityYear(activity, 2025))).toHaveLength(5)
     expect(activityYear(activity, 2026).weeks).toHaveLength(0)
 
+    // Navigation follows the UTC clock, so the new year is visible even without a bucket for January 1.
     const next = fixture("2026-01-01T00:00:00Z")
     expect(next.latestYear).toBe(2026)
     expect(visibleDays(activityYear(next, 2026))).toEqual([{ date: Date.parse("2026-01-01"), tokens: 0, level: 0 }])
@@ -46,12 +50,14 @@ describe("activity calendar", () => {
 
   test("keeps all weeks in order and every cell within the available columns", () => {
     const { weeks } = activityYear(fixture(), 2024)
+    // Combine partial and full calendars with widths that force wrapping or leave room for wider cells.
     for (const width of [1, 2, 9, 17, 26, 30, 33, 36, 52, 53, 70]) {
       for (const length of [1, 5, 13, 27, weeks.length]) {
         const slice = weeks.slice(0, length)
         const bands = chartBands(width, slice, 3)
         expect(bands).toHaveLength(Math.ceil(length / width))
         for (let row = 0; row < 7; row++) {
+          // Reassemble each weekday row across bands to detect missing or reordered cells, including padding.
           expect(bands.flatMap((band) => band.rows[row].cells.map((cell) => cell.day))).toEqual(
             slice.map((week) => week.days[row]),
           )
