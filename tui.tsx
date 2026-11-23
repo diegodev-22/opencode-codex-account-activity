@@ -87,7 +87,7 @@ function formatDays(days: number | null) {
 }
 
 function pinkPalette(theme: Theme) {
-  // The system theme may follow a light terminal, where dark pink is more legible.
+  // Use the base text color as a proxy for terminal contrast when selecting the accent palette.
   const { r, g, b } = theme.text.base
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? PINK_LIGHT : PINK_DARK
 }
@@ -95,6 +95,7 @@ function pinkPalette(theme: Theme) {
 function measureWidth(setWidth: (width: number) => void, padding = 0) {
   return function (this: BoxRenderable) {
     const width = this.width - padding
+    // Defer the reactive update until after the renderer's size-change callback returns.
     if (width > 0) queueMicrotask(() => setWidth(width))
   }
 }
@@ -262,7 +263,7 @@ function requestedModel(value: unknown): SubagentModel | undefined {
 
 function taskTitle(title: string, model: string, effort: string) {
   if (!effort) return title
-  // Strip only trailing metadata that matches the selected variant, not words inside the task.
+  // Remove only a delimited suffix matching the model effort displayed separately in the panel.
   const efforts: Record<string, string[]> = {
     low: ["low", "bajo", "baja"],
     medium: ["medium", "medio", "media"],
@@ -288,7 +289,7 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
   const followups = new Map<string, Map<string, { description?: string; model?: SubagentModel }>>()
 
   function taskFor(parentID: string, childID: string) {
-    // Index each parent's tool calls once; multiple children can share the same transcript.
+    // Index each parent transcript once per evaluation because sibling sessions share its tool calls.
     let tasks = followups.get(parentID)
     if (!tasks) {
       tasks = new Map()
@@ -323,7 +324,7 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
       const task = taskFor(child.parentID, id)
       const title = (task?.description ?? child.title ?? "").replace(/\s+/g, " ").trim()
       const assistant = sessions.message.list(id).findLast((message) => message.type === "assistant")
-      // A reused child may still have a reply from a run with a different model.
+      // While a reused session is running, a reply from a previous run may report a different model.
       const inCurrentRun = assistant && assistant.time.created >= (child.time.busy ?? 0)
       const model = (state !== "running" || inCurrentRun ? assistant?.model : undefined) ?? child.model ?? task?.model
       return [
@@ -410,6 +411,7 @@ function SubagentPanel(props: { sessionID: string; context: TuiContext; width: n
 }
 
 function ActivityChart(props: { chart: Activity; theme: Theme; width: number; short: boolean }) {
+  // An unset selection follows the latest year as new snapshots arrive or the UTC year changes.
   const [selectedYear, setSelectedYear] = createSignal<number>()
   const [hovered, setHovered] = createSignal<ActivityDay | null>(null)
   const year = () =>
@@ -529,12 +531,13 @@ export default Plugin.define({
     const [quota, setQuota] = createSignal<CodexQuota | null>(null)
     const [quotaError, setQuotaError] = createSignal(false)
     const [now, setNow] = createSignal(Date.now())
+    // Recompute the calendar on UTC day changes rather than on each countdown tick.
     const utcDay = createMemo(() => Math.floor(now() / DAY_MS) * DAY_MS)
     const chart = createMemo(() => {
       const current = usage()
       return current ? activityHeatmap(current.dailyUsageBuckets, new Date(utcDay())) : null
     })
-    // Each endpoint owns its own in-flight request, so one failure cannot hide the other section.
+    // Deduplicate requests per endpoint so that activity and rate limits can refresh independently.
     let activityJob: Promise<void> | undefined
     let quotaJob: Promise<void> | undefined
     let queuedQuota: ReturnType<typeof setTimeout> | undefined
@@ -586,7 +589,7 @@ export default Plugin.define({
 
     function queueQuotaRefresh() {
       if (abort.signal.aborted || queuedQuota) return
-      // Coalesce parallel session completions and give account usage time to settle.
+      // Coalesce simultaneous session completions and allow time for Codex to reflect recent usage.
       queuedQuota = setTimeout(
         () => {
           queuedQuota = undefined
@@ -658,11 +661,12 @@ export default Plugin.define({
           if (!box) return
           let disposed = false
           let restore: (() => void) | undefined
-          // The ref can fire before its parent is attached or the host theme has settled.
+          // Wait one microtask so that the panel can be attached to the host scrollbar's render tree.
           queueMicrotask(() => {
-            // Resolve the constructor in the entry point so it is the host's OpenTUI instance.
+            // Use the host's OpenTUI constructor so the adapter can identify the enclosing scroll box.
             if (!disposed && !box.isDestroyed) restore = styleSidebarScrollbar(box, theme, ScrollBoxRenderable)
           })
+          // Invalidate deferred work and restore the palette before the effect reruns or is disposed.
           onCleanup(() => {
             disposed = true
             restore?.()
@@ -757,6 +761,7 @@ export default Plugin.define({
       },
     })
 
+    // Plugin teardown covers requests, timers, and subscriptions that outlive an individual sidebar render.
     return () => {
       abort.abort()
       clearInterval(refreshTimer)
