@@ -31,6 +31,7 @@ resulting commit follow the same convention.
 ## Before opening a pull request
 
 - Run the type, format, test, and package checks in [Development](README.md#development).
+- Confirm the `CI` workflow passes on the pull request.
 - For visible sidebar changes, test the layout in OpenCode and describe what you verified.
 - Do not commit credentials, real account snapshots, OpenCode session data, or personal OpenCode configuration.
   Use synthetic data in tests and review the staged diff before committing.
