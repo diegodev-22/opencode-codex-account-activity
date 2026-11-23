@@ -19,6 +19,7 @@ jobs:
     name: Validate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      # Collect results from all platforms even if one runner fails.
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
@@ -48,9 +49,11 @@ jobs:
       - name: Check package contents
         run: npm pack --dry-run
 
+      # This test requires a POSIX pseudoterminal; Windows still runs the checks above.
       - name: Smoke-test the OpenCode sidebar
         if: runner.os == 'Linux' || runner.os == 'macOS'
         timeout-minutes: 5
         run: |
+          # Install the pinned CLI separately to preserve repository dependencies.
           npm install --prefix "$RUNNER_TEMP/opencode-smoke" --no-save --no-audit --no-fund @opencode/cli@2.3.2
           python3 tests/smoke/opencode_sidebar.py "$RUNNER_TEMP/opencode-smoke/node_modules/.bin/opencode"
