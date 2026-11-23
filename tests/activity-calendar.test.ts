@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { activityHeatmap, activityYear, chartBands } from "../src/activity-calendar"
 
+// Use a fixed UTC clock and synthetic buckets to make calendar boundary cases reproducible.
 function fixture(today = "2025-01-05T23:59:59Z") {
   const activity = activityHeatmap(
     [
@@ -57,6 +58,7 @@ describe("activity calendar", () => {
           for (const band of bands) {
             expect(band.axis.length).toBeLessThanOrEqual(width)
             for (const cell of band.rows[row].cells) {
+              // Cell offsets include the three weekday-label columns excluded from the chart width.
               expect(cell.start + band.cellWidth).toBeLessThanOrEqual(width + 3)
             }
           }
