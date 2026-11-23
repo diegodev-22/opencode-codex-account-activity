@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcessByStdio } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
+import type { Readable, Writable } from "node:stream"
 import { version } from "../package.json"
 
 /** A daily token total whose `YYYY-MM-DD` date is interpreted as UTC by the activity calendar. */
@@ -60,30 +61,42 @@ function codexCommand() {
   }
 }
 
+/** Starts Codex with pipes dedicated to the account protocol. */
+function startCodex() {
+  const target = codexCommand()
+  return spawn(target.command, target.args, {
+    stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
+  })
+}
+
 /**
  * Runs one account request over the app-server's newline-delimited JSON transport.
  *
  * @remarks
  * Each request owns a fresh app-server process, and the deadline covers both initialization and the account read.
  * When the request settles, the client closes the transport and requests termination if the child is still running.
+ * Tests can supply a local fixture process and a shorter deadline without changing the normal Codex launcher.
+ *
+ * @internal
  */
-function readCodexAccount<T>(
+export function readCodexAccount<T>(
   method: "account/usage/read" | "account/rateLimits/read",
   decode: (result: unknown) => T,
   signal: AbortSignal,
+  {
+    start = startCodex,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  }: { start?: () => ChildProcessByStdio<Writable, Readable, Readable | null>; timeoutMs?: number } = {},
 ): Promise<T> {
   signal.throwIfAborted()
-  const target = codexCommand()
-  const child = spawn(target.command, target.args, {
-    stdio: ["pipe", "pipe", "ignore"],
-    windowsHide: true,
-  })
+  const child = start()
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
 
   return new Promise((resolve, reject) => {
     let finished = false
     let initialized = false
-    const timeout = setTimeout(() => fail(new Error("Codex app-server timed out")), REQUEST_TIMEOUT_MS)
+    const timeout = setTimeout(() => fail(new Error("Codex app-server timed out")), timeoutMs)
     const abort = () => fail(new Error("Codex request cancelled"))
 
     // Mark the request complete before closing streams, which can trigger further events.
