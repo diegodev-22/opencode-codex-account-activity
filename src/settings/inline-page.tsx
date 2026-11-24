@@ -1,21 +1,30 @@
 import { usePlugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createSignal } from "solid-js"
+import { accentPalette } from "../appearance"
 import type { Messages } from "./messages"
+import type { Palette, Section } from "./preferences"
 
 export type Direction = -1 | 1
-export type SectionAction = "back" | "usageResets"
+export type SettingsSection = "general" | Section
+export type SectionAction = SettingsSection | "back" | "usageResets"
 export type SettingRow = { id: string; label: () => string } & (
   | { value: () => string; step: (direction: Direction) => Promise<void> }
-  | { action: SectionAction; detail: () => string }
+  | { action: SectionAction }
 )
 export type InlinePage = {
   title: () => string
+  section?: () => string
   text: () => Messages
+  palette: () => Palette
   rows: readonly SettingRow[]
   selected?: string
 }
 export type PageSelection = { action: SectionAction; id: string }
+
+// Reserve one shared value column; changing an option must not move either arrow's hit target.
+const VALUE_WIDTH = 12
+const CONTROL_WIDTH = 3
 
 /** Keeps a section mounted while its reactive values change, using the host modal for dismissal. */
 export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialog"], page: InlinePage) {
@@ -25,6 +34,7 @@ export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialo
       () => (
         <InlineSettings
           page={page}
+          close={() => dialog.clear()}
           choose={(next) => {
             selection = next
             dialog.clear()
@@ -37,7 +47,7 @@ export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialo
 }
 
 /** Uses the same increment action for the keyboard, row clicks, and the individual arrow hit targets. */
-function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelection) => void }) {
+function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelection) => void; close: () => void }) {
   const context = usePlugin()
   const dimensions = useTerminalDimensions()
   const rows = props.page.rows
@@ -48,10 +58,11 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
     ),
   )
   const [saving, setSaving] = createSignal(false)
-  const rowCount = () => Math.max(1, dimensions().height - 9)
+  const rowCount = () => Math.max(1, dimensions().height - (props.page.section ? 11 : 10))
   const start = () => Math.max(0, Math.min(active() - rowCount() + 1, rows.length - rowCount()))
   const visible = () => rows.slice(start(), start() + rowCount())
   const theme = () => context.theme
+  const accent = () => accentPalette(theme(), props.page.palette()).accent
 
   function move(delta: Direction) {
     setActive((index) => (index + delta + rows.length) % rows.length)
@@ -91,16 +102,39 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
         },
       },
       { bind: "left", run: () => change(rows[active()], -1) },
-      { bind: "right", run: () => change(rows[active()], 1) },
+      { bind: "right", run: () => (props.page.section ? change(rows[active()], 1) : activate(rows[active()])) },
       { bind: "return", run: () => activate(rows[active()]) },
     ],
   }))
 
   return (
     <box flexDirection="column" gap={1}>
-      <text fg={theme().text.base} selectable={false} wrapMode="none" truncate>
-        <b>{props.page.title()}</b>
-      </text>
+      <box flexDirection="column">
+        <box flexDirection="row" alignItems="center" gap={1}>
+          <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
+            <b>{props.page.title()}</b>
+          </text>
+          <text
+            fg={theme().text.muted}
+            width={CONTROL_WIDTH}
+            flexShrink={0}
+            textAlign="center"
+            selectable={false}
+            onMouseUp={(event) => {
+              if (event.button === 0) props.close()
+            }}
+          >
+            ×
+          </text>
+        </box>
+        <Show when={props.page.section}>
+          {(section) => (
+            <text fg={theme().text.muted} wrapMode="none" truncate selectable={false}>
+              {section()()}
+            </text>
+          )}
+        </Show>
+      </box>
       <box
         flexDirection="column"
         onMouseScroll={(event) => {
@@ -115,11 +149,12 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
           {(row, offset) => {
             const index = () => start() + offset()
             const selected = () => active() === index()
-            const accent = () => theme().text.formfield.focused
             const control = (direction: Direction) => (
               <text
-                fg={accent()}
+                fg={selected() ? accent() : theme().text.muted}
                 selectable={false}
+                width={CONTROL_WIDTH}
+                textAlign="center"
                 flexShrink={0}
                 onMouseUp={(event) => {
                   if (event.button !== 0) return
@@ -128,7 +163,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
                   void change(row, direction)
                 }}
               >
-                {direction === -1 ? " < " : " > "}
+                {direction === -1 ? "<" : ">"}
               </text>
             )
             return (
@@ -150,13 +185,27 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
                 <Show
                   when={"step" in row}
                   fallback={
-                    <text fg={theme().text.muted} flexShrink={0} selectable={false}>
-                      {"detail" in row ? row.detail() : ""}
+                    <text
+                      fg={selected() ? accent() : theme().text.muted}
+                      width={CONTROL_WIDTH}
+                      textAlign="center"
+                      flexShrink={0}
+                      selectable={false}
+                    >
+                      {"action" in row && row.action === "back" ? "‹" : "›"}
                     </text>
                   }
                 >
                   {control(-1)}
-                  <text fg={theme().text.base} flexShrink={0} selectable={false}>
+                  <text
+                    fg={selected() ? accent() : theme().text.base}
+                    width={VALUE_WIDTH}
+                    textAlign="center"
+                    wrapMode="none"
+                    truncate
+                    flexShrink={0}
+                    selectable={false}
+                  >
                     {"value" in row ? row.value() : ""}
                   </text>
                   {control(1)}
@@ -167,7 +216,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
         </For>
       </box>
       <text fg={theme().text.muted} wrapMode="word" selectable={false}>
-        {props.page.text().inlineHint}
+        {props.page.section ? props.page.text().inlineHint : props.page.text().navigationHint}
       </text>
     </box>
   )

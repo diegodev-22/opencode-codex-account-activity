@@ -11,34 +11,20 @@ import {
   shortDate,
   type ActivityDay,
 } from "../activity-calendar"
+import { accentPalette, type Theme } from "../appearance"
 import type { CodexQuota, CodexUsage, QuotaWindow } from "../codex-account"
 import { messages, type Messages } from "../settings/messages"
-import type { Language, Palette, Preferences } from "../settings/preferences"
+import type { Language, Preferences } from "../settings/preferences"
 import { styleSidebarScrollbar } from "./scrollbar"
 
 type TuiContext = ReturnType<typeof usePlugin>
-type Theme = TuiContext["theme"]
 type Activity = NonNullable<ReturnType<typeof activityHeatmap>>
 
 const QUOTA_BAR_WIDTH = 12
 const SIDEBAR_RIGHT_GUTTER = 2
 const COMPACT_TERMINAL_HEIGHT = 38
 
-const PALETTES = {
-  rose: {
-    dark: { accent: "#ff79b9", levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"] },
-    light: { accent: "#a82465", levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"] },
-  },
-  blue: {
-    dark: { accent: "#82baff", levels: ["#385c91", "#4e7bb9", "#6ea7ee", "#a8ceff"] },
-    light: { accent: "#21599a", levels: ["#5881b2", "#396da8", "#245a98", "#17447d"] },
-  },
-  teal: {
-    dark: { accent: "#65d8c7", levels: ["#2e716a", "#38948a", "#52c7b6", "#9cebdd"] },
-    light: { accent: "#146b61", levels: ["#4d887f", "#337b70", "#16685e", "#10534b"] },
-  },
-}
-type Accent = (typeof PALETTES)[Palette]["dark"]
+type Accent = ReturnType<typeof accentPalette>
 type Appearance = { theme: Theme; accent: Accent; text: Messages; language: Language }
 const syncTime = {
   es: new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", hour12: false }),
@@ -113,12 +99,6 @@ function formatMetric(key: (typeof ACCOUNT_METRICS)[number], value: number | nul
   if (key === "longestRunningTurnSec") return formatDuration(value)
   if (key === "currentStreakDays" || key === "longestStreakDays") return formatDays(value, appearance.text)
   return formatTokens(value, appearance.language)
-}
-
-function accentPalette(theme: Theme, palette: Palette) {
-  // Use the base text color as a proxy for terminal contrast when selecting the accent palette.
-  const { r, g, b } = theme.text.base
-  return PALETTES[palette][0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? "light" : "dark"]
 }
 
 function measureWidth(setWidth: (width: number) => void, padding = 0) {

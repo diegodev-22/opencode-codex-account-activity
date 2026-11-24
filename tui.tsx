@@ -186,7 +186,6 @@ export default Plugin.define({
             settingsOpen = true
             try {
               await openSettings(
-                context.ui.dialog,
                 preferences,
                 async (mutation) => {
                   try {
