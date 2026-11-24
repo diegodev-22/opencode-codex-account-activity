@@ -16,6 +16,8 @@ and reasoning effort. The interface is in Spanish. It does not extend the Deskto
   on Linux and macOS, and with other versions, has not yet been verified.
 - Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
   authentication does not expose the same activity data.
+- On Linux and macOS, make sure `codex` is an executable on the `PATH` inherited by OpenCode. Shell aliases
+  and functions are not available to the plugin.
 
 ## Local installation
 
@@ -72,9 +74,9 @@ the Codex transport and response validation; `src/activity-calendar.ts` owns cal
 `src/sidebar-scrollbar.ts` is the only module that accesses the host renderer internals. Comments explain
 protocol requirements and compatibility decisions rather than repeating what each line does.
 
-Before updating compatibility ranges, rerun the unit tests and load the packed plugin in the target OpenCode.
-Check small and large terminals, change calendar years, verify missing account data, and confirm that the same
-native scrollbar still moves the entire sidebar. See the [OpenCode plugin guide](https://opencode.ai/docs/build/plugins),
+Before updating compatibility claims, rerun the unit tests and follow the
+[live compatibility checklist](docs/live-compatibility.md) in a desktop terminal. See the
+[OpenCode plugin guide](https://opencode.ai/docs/build/plugins),
 [TUI plugin guide](https://opencode.ai/docs/build/plugins/cli), and
 [Codex app-server documentation](https://developers.openai.com/codex/app-server).
 
