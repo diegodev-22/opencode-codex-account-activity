@@ -94,7 +94,7 @@ export function readPreferences(stored: Partial<Preferences>): Preferences {
   return preferences
 }
 
-/** Resolves system language to the supported locale that best matches the host's locale. */
+/** Maps Spanish system locales to Spanish and falls back to English for all other locales. */
 export function resolveLanguage(language: LanguagePreference, systemLocale = SYSTEM_LOCALE): Language {
   if (language !== "system") return language
   return systemLocale.toLowerCase().startsWith("es") ? "es" : "en"
