@@ -12,10 +12,18 @@ import {
   shortDate,
   type ActivityDay,
 } from "./src/activity-calendar"
-import { readQuota, readUsage, type CodexQuota, type CodexUsage, type QuotaWindow } from "./src/codex-account"
+import {
+  consumeReset,
+  readQuota,
+  readUsage,
+  type CodexQuota,
+  type CodexUsage,
+  type QuotaWindow,
+} from "./src/codex-account"
 import { messages, type Messages } from "./src/messages"
 import { DEFAULT_PREFERENCES, readPreferences, type Language, type Palette, type Preferences } from "./src/preferences"
 import { quotaAlert, type QuotaAlertState } from "./src/quota-alert"
+import { openResetMenu, type ResetAttempt } from "./src/reset-menu"
 import { openSettings } from "./src/settings-menu"
 import { styleSidebarScrollbar } from "./src/sidebar-scrollbar"
 
@@ -634,6 +642,9 @@ export default Plugin.define({
     const [alertState, updateAlertState] = context.storage.memory<QuotaAlertState>("five-hour-alert", {
       initial: { resetAt: null, notified: false },
     })
+    const [resetState, updateResetState] = context.storage.memory<{ pending: ResetAttempt | null }>("reset-attempt", {
+      initial: { pending: null },
+    })
     const preferences = createMemo(() => readPreferences(stored))
     const text = () => messages(preferences().language)
     const [usage, setUsage] = createSignal<CodexUsage | null>(null)
@@ -651,7 +662,7 @@ export default Plugin.define({
     })
     // Deduplicate requests per endpoint so that activity and rate limits can refresh independently.
     let activityJob: Promise<void> | undefined
-    let quotaJob: Promise<void> | undefined
+    let quotaJob: Promise<CodexQuota | null> | undefined
     let queuedQuota: ReturnType<typeof setTimeout> | undefined
     let lastQuotaAttempt = 0
     const checkedResets = new Set<number>()
@@ -688,7 +699,7 @@ export default Plugin.define({
       lastQuotaAttempt = Date.now()
       quotaJob = readQuota(abort.signal)
         .then((result) => {
-          if (abort.signal.aborted) return
+          if (abort.signal.aborted) return null
           setQuota(result)
           setQuotaError(false)
           if (preferences().quotaAlerts) {
@@ -701,14 +712,22 @@ export default Plugin.define({
               context.ui.toast.show({ message: `${text().quotaWarning} ${percent}%.`, variant: "warning" })
             }
           }
+          return result
         })
         .catch(() => {
           if (!abort.signal.aborted) setQuotaError(true)
+          return null
         })
         .finally(() => {
           quotaJob = undefined
         })
       return quotaJob
+    }
+
+    /** Waits for an earlier read before checking credits, including after a redemption. */
+    async function freshQuota() {
+      await quotaJob
+      return (await refreshQuota()) ?? null
     }
 
     function queueQuotaRefresh() {
@@ -792,6 +811,20 @@ export default Plugin.define({
                   }
                 },
                 abort.signal,
+                (labels) =>
+                  openResetMenu({
+                    dialog: context.ui.dialog,
+                    text: labels,
+                    signal: abort.signal,
+                    read: freshQuota,
+                    consume: (request) => consumeReset(request, abort.signal),
+                    pending: () => resetState.pending,
+                    setPending: (pending) => {
+                      updateResetState((draft) => {
+                        draft.pending = pending
+                      })
+                    },
+                  }),
               )
             } finally {
               settingsOpen = false

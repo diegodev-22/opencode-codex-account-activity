@@ -1,5 +1,5 @@
 import type { Dialog, DialogSelectOption } from "@opencode/plugin/tui/context"
-import { messages } from "./messages"
+import { messages, type Messages } from "./messages"
 import { VISIBILITY_GROUPS, validThreshold, type Preferences, type Section, type Visibility } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
@@ -10,6 +10,7 @@ export async function openSettings(
   preferences: () => Preferences,
   update: Update,
   signal: AbortSignal,
+  openResets?: (text: Messages) => Promise<boolean>,
 ) {
   type Page = "general" | Section
   let section: Page | undefined
@@ -45,6 +46,7 @@ export async function openSettings(
           }))
     if (section === "limits") {
       options.push({ title: text.alertThreshold, value: "alertThreshold", footer: `${settings.alertThreshold}%` })
+      if (openResets) options.push({ title: text.usageResets, value: "usageResets", footer: "›" })
     }
     options.push({ title: text.back, value: "back" })
 
@@ -73,6 +75,8 @@ export async function openSettings(
       })
       if (signal.aborted || palette === undefined) return
       await update((draft) => (draft.palette = palette))
+    } else if (selected === "usageResets") {
+      if (!openResets || !(await openResets(text))) return
     } else if (selected === "alertThreshold") {
       const input = await dialog.prompt({
         title: text.alertThreshold,

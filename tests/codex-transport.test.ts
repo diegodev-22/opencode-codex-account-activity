@@ -3,7 +3,7 @@ import { spawn, type ChildProcessByStdio } from "node:child_process"
 import { createInterface } from "node:readline"
 import type { Readable, Writable } from "node:stream"
 import { fileURLToPath } from "node:url"
-import { decodeQuota, decodeUsage, readCodexAccount } from "../src/codex-account"
+import { decodeQuota, decodeResetOutcome, decodeUsage, readCodexAccount } from "../src/codex-account"
 
 const fixture = fileURLToPath(new URL("./fixtures/codex-transport.ts", import.meta.url))
 type FixtureChild = ChildProcessByStdio<Writable, Readable, Readable>
@@ -72,6 +72,19 @@ describe("Codex account transport", () => {
       await expect(
         readCodexAccount("account/rateLimits/read", decodeQuota, new AbortController().signal, server),
       ).resolves.toEqual({ fiveHours: { used: 37, resetAt: null }, weekly: null })
+      await server.expectTerminated()
+    })
+  })
+
+  test("sends the selected credit and idempotency key in the reset request", async () => {
+    await withServer("redeem", async (server) => {
+      const outcome = await readCodexAccount(
+        "account/rateLimitResetCredit/consume",
+        decodeResetOutcome,
+        new AbortController().signal,
+        { ...server, params: { idempotencyKey: "synthetic-attempt", creditId: "synthetic-credit" } },
+      )
+      expect(outcome).toBe("alreadyRedeemed")
       await server.expectTerminated()
     })
   })
