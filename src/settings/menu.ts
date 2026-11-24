@@ -1,40 +1,39 @@
-import type { Dialog } from "@opencode/plugin/tui/context"
-import type { Direction, InlinePage, PageSelection, SettingRow } from "./inline-page"
+import type { Direction, InlinePage, PageSelection, SettingsSection, SettingRow } from "./inline-page"
 import { messages, type Messages } from "./messages"
-import { VISIBILITY_GROUPS, type Preferences, type Section } from "./preferences"
+import { VISIBILITY_GROUPS, type Preferences } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
+const SECTIONS: readonly SettingsSection[] = ["general", "account", "activity", "limits", "subagents"]
 
 /** Wraps a finite set of values in the same order for both pointer and keyboard input. */
 function cycle<T>(values: readonly T[], current: T, direction: Direction) {
   return values[(values.indexOf(current) + values.length + direction) % values.length]
 }
 
-/** Opens the section picker and keeps selectable values inline; only separate actions open another dialog. */
+/** Shares one presentation across the index and each section while keeping credit redemption separate. */
 export async function openSettings(
-  dialog: Pick<Dialog, "select">,
   preferences: () => Preferences,
   update: Update,
   signal: AbortSignal,
   showPage: (page: InlinePage) => Promise<PageSelection | undefined>,
   openResets?: (text: Messages) => Promise<boolean>,
 ) {
-  type Page = "general" | Section
-  let section: Page | undefined
-  let previous: Page | undefined
+  let section: SettingsSection | undefined
+  let previous: SettingsSection | undefined
   let selected: string | undefined
+  const text = () => messages(preferences().language)
+  const appearance = { title: () => text().settings, text, palette: () => preferences().palette }
 
   // Keep a single dialog active at a time and preserve the selected row after saving.
   while (!signal.aborted) {
-    const text = () => messages(preferences().language)
     if (!section) {
-      const pages: Page[] = ["general", "account", "activity", "limits", "subagents"]
-      section = await dialog.select({
-        title: text().settings,
-        current: previous,
-        options: pages.map((page) => ({ title: text()[page], value: page })),
+      const result = await showPage({
+        ...appearance,
+        selected: previous,
+        rows: SECTIONS.map((page) => ({ id: page, label: () => text()[page], action: page })),
       })
-      if (section === undefined) return
+      if (result === undefined || result.action === "back" || result.action === "usageResets") return
+      section = result.action
       selected = undefined
       continue
     }
@@ -82,18 +81,17 @@ export async function openSettings(
             draft.alertThreshold = Math.max(1, Math.min(100, preferences().alertThreshold + direction))
           }),
       })
-      if (openResets)
-        rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets", detail: () => "›" })
+      if (openResets) rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
     }
-    rows.push({ id: "back", label: () => text().back, action: "back", detail: () => "" })
+    rows.push({ id: "back", label: () => text().back, action: "back" })
 
-    const result = await showPage({ title: () => text()[page], text, rows, selected })
+    const result = await showPage({ ...appearance, section: () => text()[page], rows, selected })
     if (signal.aborted || result === undefined) return
     selected = result.id
     if (result.action === "back") {
       previous = section
       section = undefined
-    } else {
+    } else if (result.action === "usageResets") {
       if (!openResets || !(await openResets(text()))) return
     }
   }

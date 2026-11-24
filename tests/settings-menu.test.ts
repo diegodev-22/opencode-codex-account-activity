@@ -1,33 +1,29 @@
 import { describe, expect, test } from "bun:test"
-import type { Dialog, DialogSelectOptions } from "@opencode/plugin/tui/context"
-import type { Direction, InlinePage, PageSelection } from "../src/settings/inline-page"
+import type { Direction, InlinePage, PageSelection, SettingsSection } from "../src/settings/inline-page"
 import { openSettings } from "../src/settings/menu"
 import { DEFAULT_PREFERENCES, readPreferences, VISIBILITY_GROUPS } from "../src/settings/preferences"
 
 /** Exercises the section model without remounting it or starting a terminal renderer. */
 async function navigate(
-  section: string,
+  section: SettingsSection,
   interact: (page: InlinePage) => Promise<PageSelection | undefined>,
   initial = DEFAULT_PREFERENCES,
-  openResets?: Parameters<typeof openSettings>[5],
+  openResets?: Parameters<typeof openSettings>[4],
 ) {
   const settings = { ...initial }
-  const pages: DialogSelectOptions<unknown>[] = []
-  const dialog = {
-    async select<Value>(options: DialogSelectOptions<Value>) {
-      pages.push(options as DialogSelectOptions<unknown>)
-      if (pages.length === 1) return options.options.find(({ value }) => value === section)?.value
-    },
-  } satisfies Pick<Dialog, "select">
+  const indexPages: InlinePage[] = []
   await openSettings(
-    dialog,
     () => settings,
     async (mutate) => mutate(settings),
     new AbortController().signal,
-    interact,
+    async (page) => {
+      if (page.section) return interact(page)
+      indexPages.push(page)
+      if (indexPages.length === 1) return { id: section, action: section }
+    },
     openResets,
   )
-  return { settings, pages }
+  return { settings, pages: indexPages }
 }
 
 /** Reads the updated label from the same row that accepted the input. */
@@ -60,7 +56,8 @@ describe("Codex activity settings", () => {
   })
 
   test("exposes every visibility option as an inline control", async () => {
-    for (const [section, keys] of Object.entries(VISIBILITY_GROUPS)) {
+    for (const section of ["account", "activity", "limits", "subagents"] as const) {
+      const keys = VISIBILITY_GROUPS[section]
       const { settings } = await navigate(section, async (page) => {
         for (const key of keys) {
           expect(await step(page, key, -1)).toBe(DEFAULT_PREFERENCES[key] ? "Desactivado" : "Activado")
@@ -71,18 +68,23 @@ describe("Codex activity settings", () => {
     }
   })
 
-  test("switches languages and colors independently", async () => {
+  test("updates the open section and index with the same language and accent", async () => {
     const { pages, settings } = await navigate("general", async (page) => {
+      expect(page.palette()).toBe("rose")
       expect(await step(page, "language", 1)).toBe("English")
       expect(page.rows[0].label()).toBe("Language")
+      expect(page.section?.()).toBe("General")
       expect(await step(page, "palette", 1)).toBe("Blue")
+      expect(page.palette()).toBe("blue")
       expect(await step(page, "palette", -1)).toBe("Rose")
       expect(await step(page, "palette", -1)).toBe("Teal")
       return { action: "back", id: "back" }
     })
     expect(settings.language).toBe("en")
     expect(settings.palette).toBe("teal")
-    expect(pages.at(-1)?.title).toBe("Codex activity settings")
+    expect(pages.at(-1)?.title()).toBe("Codex activity settings")
+    expect(pages.at(-1)?.palette()).toBe("teal")
+    expect(pages.at(-1)?.selected).toBe("general")
   })
 
   test("leaves settings without changes when Escape dismisses a section", async () => {
