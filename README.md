@@ -46,8 +46,10 @@ use the arrows to move between years and hover over a day for its token count. C
 ## Plugin settings
 
 Run `/codex-activity-settings` or find **Ajustes de actividad de Codex** (**Codex activity settings**) in the
-OpenCode command palette. Use the arrow keys and Enter, or click a row. **Back to sections** returns to the
-section list, and `Esc` closes settings. Preferences apply immediately and OpenCode saves them across restarts.
+OpenCode command palette. Inside a section, use `↑` and `↓` to select a row, and `←` and `→` to change its value
+in place. Click `<` or `>` for the previous or next value; clicking the label or pressing `Enter` selects the next
+value. **Back to sections** returns to the section list, and `Esc` closes settings. Preferences apply immediately
+and OpenCode saves them across restarts.
 
 - **General:** Choose Spanish or English and a rose, blue, or teal accent. The rest of the interface follows
   OpenCode's theme.

@@ -73,9 +73,10 @@ You can remove the printed temporary directory after quitting OpenCode.
    The account values need not change between reads. If you see a warning, record which section failed.
 5. Resize to a shorter terminal and scroll over the sidebar. Confirm that the chart and quotas remain reachable
    and that the native scrollbar still moves the entire sidebar. Restore the original size and repeat the refresh.
-6. Open `/codex-activity-settings`. Use the keyboard to toggle **Tokens de por vida** and verify that only that
-   row disappears. Use the mouse to change the accent and language under **General**. Press `Esc` to close the
-   dialog and verify that the changes persist after `/reload`.
+6. Open `/codex-activity-settings`. Use `↑` and `↓` to reach **Tokens de por vida**, then toggle it with `←` or
+   `→` and verify that only that sidebar row disappears. Click the `<` and `>` controls to change the accent,
+   language, or alert threshold without opening another dialog. Press `Esc` to close settings and verify that
+   the changes persist after `/reload`.
 7. Open **Usage limit resets** and verify that the menu distinguishes a reported zero from unavailable data.
    If a credit is shown, open its confirmation and cancel. Do not redeem a real credit just to test the interface.
 

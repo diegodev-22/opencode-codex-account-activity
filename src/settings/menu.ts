@@ -1,15 +1,22 @@
-import type { Dialog, DialogSelectOption } from "@opencode/plugin/tui/context"
+import type { Dialog } from "@opencode/plugin/tui/context"
+import type { Direction, InlinePage, PageSelection, SettingRow } from "./inline-page"
 import { messages, type Messages } from "./messages"
-import { VISIBILITY_GROUPS, validThreshold, type Preferences, type Section, type Visibility } from "./preferences"
+import { VISIBILITY_GROUPS, type Preferences, type Section } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
 
-/** Opens native, searchable settings dialogs. Escape dismisses settings from any section. */
+/** Wraps a finite set of values in the same order for both pointer and keyboard input. */
+function cycle<T>(values: readonly T[], current: T, direction: Direction) {
+  return values[(values.indexOf(current) + values.length + direction) % values.length]
+}
+
+/** Opens the section picker and keeps selectable values inline; only separate actions open another dialog. */
 export async function openSettings(
-  dialog: Pick<Dialog, "select" | "prompt" | "alert">,
+  dialog: Pick<Dialog, "select">,
   preferences: () => Preferences,
   update: Update,
   signal: AbortSignal,
+  showPage: (page: InlinePage) => Promise<PageSelection | undefined>,
   openResets?: (text: Messages) => Promise<boolean>,
 ) {
   type Page = "general" | Section
@@ -19,80 +26,75 @@ export async function openSettings(
 
   // Keep a single dialog active at a time and preserve the selected row after saving.
   while (!signal.aborted) {
-    const settings = preferences()
-    const text = messages(settings.language)
+    const text = () => messages(preferences().language)
     if (!section) {
       const pages: Page[] = ["general", "account", "activity", "limits", "subagents"]
       section = await dialog.select({
-        title: text.settings,
+        title: text().settings,
         current: previous,
-        options: pages.map((page) => ({ title: text[page], value: page })),
+        options: pages.map((page) => ({ title: text()[page], value: page })),
       })
       if (section === undefined) return
       selected = undefined
       continue
     }
 
-    const options: DialogSelectOption<string>[] =
-      section === "general"
+    const page = section
+    const rows: SettingRow[] =
+      page === "general"
         ? [
-            { title: text.language, value: "language", footer: settings.language === "es" ? "Español" : "English" },
-            { title: text.palette, value: "palette", footer: text[settings.palette] },
+            {
+              id: "language",
+              label: () => text().language,
+              value: () => (preferences().language === "es" ? "Español" : "English"),
+              step: (direction) =>
+                update((draft) => {
+                  draft.language = cycle(["es", "en"], preferences().language, direction)
+                }),
+            },
+            {
+              id: "palette",
+              label: () => text().palette,
+              value: () => text()[preferences().palette],
+              step: (direction) =>
+                update((draft) => {
+                  draft.palette = cycle(["rose", "blue", "teal"], preferences().palette, direction)
+                }),
+            },
           ]
-        : VISIBILITY_GROUPS[section].map((key) => ({
-            title: key === section ? text.section : text[key],
-            value: key,
-            footer: settings[key] ? text.on : text.off,
+        : VISIBILITY_GROUPS[page].map((key) => ({
+            id: key,
+            label: () => (key === page ? text().section : text()[key]),
+            value: () => (preferences()[key] ? text().on : text().off),
+            step: () =>
+              update((draft) => {
+                draft[key] = !(draft[key] ?? preferences()[key])
+              }),
           }))
-    if (section === "limits") {
-      options.push({ title: text.alertThreshold, value: "alertThreshold", footer: `${settings.alertThreshold}%` })
-      if (openResets) options.push({ title: text.usageResets, value: "usageResets", footer: "›" })
+    if (page === "limits") {
+      rows.push({
+        id: "alertThreshold",
+        label: () => text().alertThreshold,
+        value: () => `${preferences().alertThreshold}%`,
+        step: (direction) =>
+          update((draft) => {
+            // Clamp numeric edits so continuing past 100% cannot accidentally arm a 1% alert.
+            draft.alertThreshold = Math.max(1, Math.min(100, preferences().alertThreshold + direction))
+          }),
+      })
+      if (openResets)
+        rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets", detail: () => "›" })
     }
-    options.push({ title: text.back, value: "back" })
+    rows.push({ id: "back", label: () => text().back, action: "back", detail: () => "" })
 
-    selected = await dialog.select({ title: text[section], current: selected, options })
-    if (signal.aborted || selected === undefined) return
-    if (selected === "back") {
+    const result = await showPage({ title: () => text()[page], text, rows, selected })
+    if (signal.aborted || result === undefined) return
+    selected = result.id
+    if (result.action === "back") {
       previous = section
       section = undefined
-    } else if (selected === "language") {
-      const language = await dialog.select<Preferences["language"]>({
-        title: text.language,
-        current: settings.language,
-        options: [
-          { title: "Español", value: "es" },
-          { title: "English", value: "en" },
-        ],
-      })
-      if (signal.aborted || language === undefined) return
-      await update((draft) => (draft.language = language))
-    } else if (selected === "palette") {
-      const palettes = ["rose", "blue", "teal"] as const
-      const palette = await dialog.select({
-        title: text.palette,
-        current: settings.palette,
-        options: palettes.map((value) => ({ title: text[value], value })),
-      })
-      if (signal.aborted || palette === undefined) return
-      await update((draft) => (draft.palette = palette))
-    } else if (selected === "usageResets") {
-      if (!openResets || !(await openResets(text))) return
-    } else if (selected === "alertThreshold") {
-      const input = await dialog.prompt({
-        title: text.alertThreshold,
-        description: text.thresholdHint,
-        value: String(settings.alertThreshold),
-      })
-      if (signal.aborted || input === undefined) return
-      const threshold = /^\d{1,3}$/.test(input.trim()) ? Number(input) : NaN
-      if (!validThreshold(threshold)) {
-        await dialog.alert({ title: text.alertThreshold, message: text.invalidThreshold })
-        return
-      }
-      await update((draft) => (draft.alertThreshold = threshold))
     } else {
-      const key = selected as Visibility
-      await update((draft) => (draft[key] = !(draft[key] ?? settings[key])))
+      if (!openResets || !(await openResets(text()))) return
     }
   }
 }
