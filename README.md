@@ -10,10 +10,18 @@ An unofficial **OpenCode V2 terminal plugin**. The session sidebar shows Codex a
 heatmap, the five-hour and weekly usage windows when available, and the current session's subagents with their model
 and reasoning effort. The interface is in Spanish. It does not extend the Desktop GUI.
 
+## Platform compatibility
+
+- **Windows:** Interactive use has been verified with OpenCode **2.3.2** and Codex CLI **0.162.1**.
+- **Linux and macOS:** CI runs the checks and an OpenCode terminal smoke test with synthetic Codex responses.
+  It does not test a real Codex installation, sign-in, live account requests, or the complete interactive workflow.
+  Compatibility on these platforms has **not yet been fully verified**.
+
+See the [live compatibility checklist](docs/live-compatibility.md) for the manual checks needed before considering
+Linux or macOS verified.
+
 ## Requirements
 
-- Verified interactively on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Interactive compatibility
-  on Linux and macOS, and with other versions, has not yet been verified.
 - Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
   authentication does not expose the same activity data.
 - On Linux and macOS, make sure `codex` is an executable on the `PATH` inherited by OpenCode. Shell aliases
