@@ -8,7 +8,8 @@
 
 An unofficial **OpenCode V2 terminal plugin**. The session sidebar shows Codex account statistics, a daily token
 heatmap, the five-hour and weekly usage windows when available, and the current session's subagents with their model
-and reasoning effort. The interface is in Spanish. It does not extend the Desktop GUI.
+and reasoning effort. The interface defaults to Spanish and can be switched to English. It does not extend the
+Desktop GUI.
 
 ## Platform compatibility
 
@@ -42,11 +43,30 @@ the global `cli.json`; keep any other settings or plugin entries.
 Run `/reload`. Open a session and show the sidebar if it is hidden. Use `/codex-activity` to refresh account data;
 use the arrows to move between years and hover over a day for its token count. Click a subagent to open its session.
 
+## Plugin settings
+
+Run `/codex-activity-settings` or find **Ajustes de actividad de Codex** (**Codex activity settings**) in the
+OpenCode command palette. Use the arrow keys and Enter, or click a row. **Back to sections** returns to the
+section list, and `Esc` closes settings. Preferences apply immediately and OpenCode saves them across restarts.
+
+- **General:** Choose Spanish or English and a rose, blue, or teal accent. The rest of the interface follows
+  OpenCode's theme.
+- **Codex account, Daily activity, Codex limits, and Subagents:** Show or hide each section and control
+  individual items, such as lifetime tokens, day details, the weekly limit, or the subagent model.
+- **Codex limits → 5-hour usage alert:** Enable an in-app warning and set a whole-number threshold from 1% to
+  100% (80% by default). The plugin checks fresh quota data and warns once per reported window in the running TUI.
+- **Codex limits → Usage limit resets:** See the count reported by Codex and select an eligible credit to use
+  after confirming. The protocol does not reliably distinguish 5-hour and full resets; Codex decides which
+  windows are eligible. An unavailable response is not a zero balance. If a redemption result is uncertain,
+  verify it in Codex, especially before starting a new OpenCode process. A retry offered in the same process
+  reuses the original request identifier.
+
 ## Data and compatibility
 
 - The plugin asks the locally installed Codex app-server for `account/usage/read` and `account/rateLimits/read`
-  over stdio. It does not read credential files, request OAuth tokens, or start model turns. Codex handles account
-  authentication and any network requests. Account snapshots stay in memory.
+  over stdio. It only calls `account/rateLimitResetCredit/consume` after confirmation. It does not read credential
+  files, request OAuth tokens, or start model turns. Codex handles authentication and network requests. Account
+  snapshots and redemption attempts stay in memory; only preferences are persisted.
 - The subagent panel reads the connected OpenCode server's session data through the documented TUI plugin context.
   Copying the plugin does not migrate that server's sessions.
 - Some metrics can be missing. Missing values are not treated as measured zeros. One failed account request does
@@ -77,10 +97,10 @@ To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2
 python3 tests/smoke/opencode_sidebar.py "$(command -v opencode)"
 ```
 
-`tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
-the Codex transport and response validation; `src/activity-calendar.ts` owns calendar and layout calculations;
-`src/sidebar-scrollbar.ts` is the only module that accesses the host renderer internals. Comments explain
-protocol requirements and compatibility decisions rather than repeating what each line does.
+`tui.tsx` registers the plugin and schedules refreshes. `src/sidebar/` builds the sidebar; its scrollbar adapter
+is the only module that accesses host renderer internals. `src/settings/` contains the native menus, preferences,
+and translations. `src/codex-account.ts` handles Codex requests and response validation; `src/activity-calendar.ts`
+and `src/quota-alert.ts` contain the corresponding calendar and alert logic.
 
 Before updating compatibility claims, rerun the unit tests and follow the
 [live compatibility checklist](docs/live-compatibility.md) in a desktop terminal. See the
