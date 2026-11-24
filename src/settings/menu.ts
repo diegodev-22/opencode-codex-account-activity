@@ -1,6 +1,6 @@
 import type { Direction, InlinePage, PageSelection, SettingsSection, SettingRow } from "./inline-page"
 import { messages, type Messages } from "./messages"
-import { VISIBILITY_GROUPS, type Preferences } from "./preferences"
+import { PALETTE_NAMES, VISIBILITY_GROUPS, type Preferences } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
 const SECTIONS: readonly SettingsSection[] = ["general", "account", "activity", "limits", "subagents"]
@@ -45,10 +45,15 @@ export async function openSettings(
             {
               id: "language",
               label: () => text().language,
-              value: () => (preferences().language === "es" ? "Español" : "English"),
+              value: () =>
+                preferences().language === "system"
+                  ? text().system
+                  : preferences().language === "es"
+                    ? text().spanish
+                    : text().english,
               step: (direction) =>
                 update((draft) => {
-                  draft.language = cycle(["es", "en"], preferences().language, direction)
+                  draft.language = cycle(["es", "en", "system"], preferences().language, direction)
                 }),
             },
             {
@@ -57,7 +62,7 @@ export async function openSettings(
               value: () => text()[preferences().palette],
               step: (direction) =>
                 update((draft) => {
-                  draft.palette = cycle(["rose", "blue", "teal"], preferences().palette, direction)
+                  draft.palette = cycle(PALETTE_NAMES, preferences().palette, direction)
                 }),
             },
           ]

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test"
+import { messages } from "../src/settings/messages"
 import type { Direction, InlinePage, PageSelection, SettingsSection } from "../src/settings/inline-page"
 import { openSettings } from "../src/settings/menu"
-import { DEFAULT_PREFERENCES, readPreferences, VISIBILITY_GROUPS } from "../src/settings/preferences"
+import {
+  DEFAULT_PREFERENCES,
+  PALETTE_NAMES,
+  readPreferences,
+  resolveLanguage,
+  VISIBILITY_GROUPS,
+} from "../src/settings/preferences"
 
 /** Exercises the section model without remounting it or starting a terminal renderer. */
 async function navigate(
@@ -34,6 +41,12 @@ async function step(page: InlinePage, id: string, direction: Direction) {
   return row.value()
 }
 
+function value(page: InlinePage, id: string) {
+  const row = page.rows.find((row) => row.id === id)
+  if (!row || !("value" in row)) throw new Error(`Expected a value for ${id}`)
+  return row.value()
+}
+
 describe("Codex activity settings", () => {
   test("restores defaults for missing preferences", () => {
     expect(readPreferences({ language: "en", lifetimeTokens: false })).toEqual({
@@ -41,6 +54,26 @@ describe("Codex activity settings", () => {
       language: "en",
       lifetimeTokens: false,
     })
+  })
+
+  test("persists system language and palette preferences", () => {
+    expect(readPreferences({ language: "system", palette: "system" })).toEqual({
+      ...DEFAULT_PREFERENCES,
+      language: "system",
+      palette: "system",
+    })
+    expect(readPreferences({ language: "system", palette: "invalid" as never })).toEqual({
+      ...DEFAULT_PREFERENCES,
+      language: "system",
+    })
+  })
+
+  test("resolves the Windows locale to a supported system language", () => {
+    expect(resolveLanguage("system", "es-MX")).toBe("es")
+    expect(resolveLanguage("system", "es-419")).toBe("es")
+    expect(resolveLanguage("system", "en-US")).toBe("en")
+    expect(resolveLanguage("system", "fr-FR")).toBe("en")
+    expect(resolveLanguage("es", "en-US")).toBe("es")
   })
 
   test("toggles visibility in either direction without reopening the section", async () => {
@@ -77,14 +110,38 @@ describe("Codex activity settings", () => {
       expect(await step(page, "palette", 1)).toBe("Blue")
       expect(page.palette()).toBe("blue")
       expect(await step(page, "palette", -1)).toBe("Rose")
-      expect(await step(page, "palette", -1)).toBe("Teal")
+      expect(await step(page, "palette", -1)).toBe("System")
       return { action: "back", id: "back" }
     })
     expect(settings.language).toBe("en")
-    expect(settings.palette).toBe("teal")
+    expect(settings.palette).toBe("system")
     expect(pages.at(-1)?.title()).toBe("Codex activity settings")
-    expect(pages.at(-1)?.palette()).toBe("teal")
+    expect(pages.at(-1)?.palette()).toBe("system")
     expect(pages.at(-1)?.selected).toBe("general")
+  })
+
+  test("offers every palette in the inline color control", async () => {
+    const { settings } = await navigate("general", async (page) => {
+      const expected = PALETTE_NAMES.map((palette) => messages("es")[palette])
+      const actual: string[] = []
+      for (let index = 0; index < PALETTE_NAMES.length; index += 1) {
+        actual.push(value(page, "palette"))
+        await step(page, "palette", 1)
+      }
+      expect(actual).toEqual(expected)
+      return undefined
+    })
+    expect(settings.palette).toBe("rose")
+  })
+
+  test("cycles language through Spanish, English, and the system locale", async () => {
+    const { settings } = await navigate("general", async (page) => {
+      expect(await step(page, "language", 1)).toBe("English")
+      expect(await step(page, "language", 1)).toBe("System")
+      expect(await step(page, "language", 1)).toBe("Español")
+      return undefined
+    })
+    expect(settings.language).toBe("es")
   })
 
   test("leaves settings without changes when Escape dismisses a section", async () => {

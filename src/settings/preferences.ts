@@ -1,7 +1,32 @@
+export const PALETTE_NAMES = [
+  "rose",
+  "blue",
+  "teal",
+  "red",
+  "coral",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "cyan",
+  "sky",
+  "indigo",
+  "violet",
+  "purple",
+  "magenta",
+  "pink",
+  "slate",
+  "system",
+] as const
+
+export type Palette = (typeof PALETTE_NAMES)[number]
+
 /** Defaults keep the original sidebar visible and leave notifications opt-in. */
 export const DEFAULT_PREFERENCES = {
-  language: "es" as "es" | "en",
-  palette: "rose" as "rose" | "blue" | "teal",
+  language: "es" as "es" | "en" | "system",
+  palette: "rose" as Palette,
   account: true,
   lifetimeTokens: true,
   peakDailyTokens: true,
@@ -27,8 +52,9 @@ export const DEFAULT_PREFERENCES = {
 }
 
 export type Preferences = typeof DEFAULT_PREFERENCES
-export type Language = Preferences["language"]
-export type Palette = Preferences["palette"]
+export type LanguagePreference = Preferences["language"]
+export type Language = Exclude<LanguagePreference, "system">
+const SYSTEM_LOCALE = Intl.DateTimeFormat().resolvedOptions().locale
 export type Visibility = {
   [Key in keyof Preferences]: Preferences[Key] extends boolean ? Key : never
 }[keyof Preferences]
@@ -60,10 +86,18 @@ export function readPreferences(stored: Partial<Preferences>): Preferences {
       if (typeof value === "boolean") preferences[key] = value
     }
   }
-  if (stored.language === "en") preferences.language = "en"
-  if (stored.palette === "blue" || stored.palette === "teal") preferences.palette = stored.palette
+  if (stored.language === "en" || stored.language === "system") preferences.language = stored.language
+  if (typeof stored.palette === "string" && PALETTE_NAMES.some((palette) => palette === stored.palette)) {
+    preferences.palette = stored.palette as Palette
+  }
   if (validThreshold(stored.alertThreshold)) preferences.alertThreshold = stored.alertThreshold
   return preferences
+}
+
+/** Resolves system language to the supported locale that best matches the host's locale. */
+export function resolveLanguage(language: LanguagePreference, systemLocale = SYSTEM_LOCALE): Language {
+  if (language !== "system") return language
+  return systemLocale.toLowerCase().startsWith("es") ? "es" : "en"
 }
 
 /** Accepts percentages that the alert can represent without rounding a user preference. */
