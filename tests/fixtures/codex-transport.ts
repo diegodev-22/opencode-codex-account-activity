@@ -39,6 +39,15 @@ async function serve() {
       continue
     }
 
+    if (scenario === "redeem") {
+      assert.deepEqual(request, {
+        id: 1,
+        method: "account/rateLimitResetCredit/consume",
+        params: { idempotencyKey: "synthetic-attempt", creditId: "synthetic-credit" },
+      })
+      reply({ id: 1, result: { outcome: "alreadyRedeemed" } })
+      return
+    }
     assert.deepEqual(request, {
       id: 1,
       method: scenario === "quota" ? "account/rateLimits/read" : "account/usage/read",
