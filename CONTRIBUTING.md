@@ -44,3 +44,8 @@ resulting commit follow the same convention.
 - For visible sidebar changes, test the layout in OpenCode and describe what you verified.
 - Do not commit credentials, real account snapshots, OpenCode session data, or personal OpenCode configuration.
   Use synthetic data in tests and review the staged diff before committing.
+
+## License
+
+By submitting a contribution, you agree that it may be distributed under this repository's [MIT License](LICENSE.md).
+You retain copyright in your contribution; no copyright assignment is required.
