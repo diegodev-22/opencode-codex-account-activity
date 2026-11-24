@@ -10,7 +10,7 @@ type BuiltInPalette = Exclude<Palette, "system">
 const LEGACY_PALETTES = {
   rose: {
     dark: { accent: "#ff79b9", levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"] },
-    light: { accent: "#a82465", levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"] },
+    light: { accent: "#ff79b9", levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"] },
   },
   blue: {
     dark: { accent: "#82baff", levels: ["#385c91", "#4e7bb9", "#6ea7ee", "#a8ceff"] },
@@ -85,6 +85,10 @@ function saturationOf({ r, g, b }: RGB) {
   return difference === 0 ? 0 : difference / (1 - Math.abs(2 * lightness - 1))
 }
 
+function rgbHex({ r, g, b }: RGB) {
+  return `#${hex(r)}${hex(g)}${hex(b)}`
+}
+
 function generatedPalette(hue: number, dark: boolean, saturation = 0.88): AccentPalette {
   const levels = dark ? [0.34, 0.47, 0.6, 0.73] : [0.7, 0.57, 0.45, 0.34]
   const accentLightness = dark ? 0.72 : 0.38
@@ -95,22 +99,20 @@ function generatedPalette(hue: number, dark: boolean, saturation = 0.88): Accent
 }
 
 function systemPalette(theme: Theme, dark: boolean): AccentPalette {
-  const focused = theme.text.formfield.focused
-  const hue = hueOf(focused)
-  const saturation = saturationOf(focused)
+  // The semantic accent hue follows OpenCode's system theme and terminal palette; form-field focus may be another hue.
+  const accent = theme.hue.accent[500]
+  const hue = hueOf(accent)
+  const saturation = saturationOf(accent)
   const levels = dark ? [0.34, 0.47, 0.6] : [0.7, 0.57, 0.45]
   return {
-    accent: `#${hex(focused.r)}${hex(focused.g)}${hex(focused.b)}`,
-    levels: [
-      ...levels.map((lightness) => hslColor(hue, saturation, lightness)),
-      `#${hex(focused.r)}${hex(focused.g)}${hex(focused.b)}`,
-    ],
+    accent: rgbHex(accent),
+    levels: [...levels.map((lightness) => hslColor(hue, saturation, lightness)), rgbHex(accent)],
   }
 }
 
 /** Selects the same accent in the sidebar and settings, adapting contrast to the active host theme. */
 export function accentPalette(theme: Theme, palette: Palette) {
-  const { r, g, b } = theme.text.base
+  const { r, g, b } = theme.background.base
   const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
   if (palette === "system") return systemPalette(theme, dark)
   if (palette === "rose" || palette === "blue" || palette === "teal") {
