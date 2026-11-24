@@ -25,6 +25,7 @@ export type PageSelection = { action: SectionAction; id: string }
 // Reserve one shared value column; changing an option must not move either arrow's hit target.
 const VALUE_WIDTH = 12
 const CONTROL_WIDTH = 3
+const LABEL_GUTTER = 2
 
 /** Keeps a section mounted while its reactive values change, using the host modal for dismissal. */
 export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialog"], page: InlinePage) {
@@ -58,11 +59,17 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
     ),
   )
   const [saving, setSaving] = createSignal(false)
-  const rowCount = () => Math.max(1, dimensions().height - (props.page.section ? 11 : 10))
+  const horizontalInset = () => (dimensions().width >= 60 ? 3 : dimensions().width >= 36 ? 2 : 1)
+  const verticalInset = () => (dimensions().height >= 18 ? 1 : 0)
+  // Reserve room for the host frame, heading, and footer before allocating space to the list.
+  const rowBudget = () => Math.max(1, dimensions().height - (props.page.section ? 11 : 10) - 3 * verticalInset())
+  const rowGap = () => (rowBudget() >= rows.length * 2 - 1 ? 1 : 0)
+  const rowCount = () => Math.floor((rowBudget() + rowGap()) / (1 + rowGap()))
   const start = () => Math.max(0, Math.min(active() - rowCount() + 1, rows.length - rowCount()))
   const visible = () => rows.slice(start(), start() + rowCount())
   const theme = () => context.theme
   const accent = () => accentPalette(theme(), props.page.palette()).accent
+  const heading = () => props.page.section?.() ?? props.page.title()
 
   function move(delta: Direction) {
     setActive((index) => (index + delta + rows.length) % rows.length)
@@ -108,11 +115,16 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   }))
 
   return (
-    <box flexDirection="column" gap={1}>
-      <box flexDirection="column">
+    <box flexDirection="column" gap={1} paddingX={horizontalInset()} paddingY={verticalInset()}>
+      <box flexDirection="column" paddingLeft={LABEL_GUTTER}>
+        <Show when={props.page.section}>
+          <text fg={theme().text.muted} wrapMode="none" truncate selectable={false}>
+            {props.page.title()}
+          </text>
+        </Show>
         <box flexDirection="row" alignItems="center" gap={1}>
           <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
-            <b>{props.page.title()}</b>
+            <b>{heading()}</b>
           </text>
           <text
             fg={theme().text.muted}
@@ -127,16 +139,10 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
             ×
           </text>
         </box>
-        <Show when={props.page.section}>
-          {(section) => (
-            <text fg={theme().text.muted} wrapMode="none" truncate selectable={false}>
-              {section()()}
-            </text>
-          )}
-        </Show>
       </box>
       <box
         flexDirection="column"
+        gap={rowGap()}
         onMouseScroll={(event) => {
           // Keep rows reachable with the mouse when a short terminal clips the section.
           if (rows.length <= rowCount()) return
@@ -176,7 +182,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
                   void activate(row)
                 }}
               >
-                <text fg={accent()} width={2} flexShrink={0} selectable={false}>
+                <text fg={accent()} width={LABEL_GUTTER} flexShrink={0} selectable={false}>
                   {selected() ? "┃ " : "  "}
                 </text>
                 <text fg={theme().text.base} flexGrow={1} minWidth={0} wrapMode="none" truncate selectable={false}>
@@ -215,9 +221,17 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
           }}
         </For>
       </box>
-      <text fg={theme().text.muted} wrapMode="word" selectable={false}>
-        {props.page.text().closeHint}
-      </text>
+      <box
+        marginLeft={LABEL_GUTTER}
+        paddingRight={1}
+        border={verticalInset() ? ["top"] : false}
+        borderStyle="single"
+        borderColor={theme().border.base}
+      >
+        <text fg={theme().text.muted} textAlign="right" wrapMode="none" selectable={false}>
+          {props.page.text().closeHint}
+        </text>
+      </box>
     </box>
   )
 }
