@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import type { DialogSelectOptions } from "@opencode/plugin/tui/context"
 import { decodeQuota, decodeResetOutcome, type CodexQuota, type ResetRequest } from "../src/codex-account"
-import { messages } from "../src/messages"
-import { openResetMenu, type ResetAttempt } from "../src/reset-menu"
+import { messages } from "../src/settings/messages"
+import { openResetMenu, type ResetAttempt } from "../src/settings/reset-menu"
 
 const credits = decodeQuota({
   accountId: "test-account",

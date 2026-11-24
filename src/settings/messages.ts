@@ -1,5 +1,6 @@
 import type { Language } from "./preferences"
 
+// The Spanish catalog defines the keys that every supported language must supply.
 const es = {
   settings: "Ajustes de actividad de Codex",
   general: "General",

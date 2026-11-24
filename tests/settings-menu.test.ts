@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { Dialog, DialogSelectOptions } from "@opencode/plugin/tui/context"
-import { DEFAULT_PREFERENCES, readPreferences } from "../src/preferences"
-import { openSettings } from "../src/settings-menu"
+import { openSettings } from "../src/settings/menu"
+import { DEFAULT_PREFERENCES, readPreferences } from "../src/settings/preferences"
 
 /** Supplies native dialog results without starting a terminal renderer. */
 async function navigate(...choices: (string | undefined)[]) {

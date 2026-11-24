@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type { Dialog, DialogSelectOption } from "@opencode/plugin/tui/context"
-import type { CodexQuota, ResetOutcome, ResetRequest } from "./codex-account"
+import type { CodexQuota, ResetOutcome, ResetRequest } from "../codex-account"
 import type { Messages } from "./messages"
 
 export type ResetAttempt = { request: ResetRequest; accountId?: string }

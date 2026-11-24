@@ -1,3 +1,4 @@
+/** Defaults keep the original sidebar visible and leave notifications opt-in. */
 export const DEFAULT_PREFERENCES = {
   language: "es" as "es" | "en",
   palette: "rose" as "rose" | "blue" | "teal",
