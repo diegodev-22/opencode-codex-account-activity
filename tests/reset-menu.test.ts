@@ -84,9 +84,18 @@ describe("Earned rate-limit resets", () => {
 
   test("cancelling confirmation does not spend a credit", async () => {
     const reset = harness()
-    await reset.run(0, false)
+    expect(await reset.run(0, false)).toBe(false)
     expect(reset.requests).toEqual([])
     expect(reset.getPending()).toBeNull()
+  })
+
+  test("shows a reported zero and missing data as distinct statuses", async () => {
+    const empty = harness({ ...credits, resetCredits: { availableCount: 0, credits: [] } })
+    await empty.run(undefined)
+    expect(empty.alerts).toEqual([messages("en").noCredits])
+    const unavailable = harness({ ...credits, resetCredits: undefined })
+    await unavailable.run(undefined)
+    expect(unavailable.alerts).toEqual([messages("en").creditsUnknown])
   })
 
   test("rechecks eligibility before spending and refreshes afterward", async () => {

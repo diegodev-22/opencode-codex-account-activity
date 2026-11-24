@@ -48,12 +48,12 @@ export async function openResetMenu({ dialog, text, signal, read, consume, pendi
   const use = `${text.useCredit} ›`
   const options: DialogSelectOption<string | number>[] = []
   const choices = snapshot ? eligible(snapshot, Date.now()) : []
+  if (previous && (!snapshot || !canRetry(snapshot, previous))) {
+    await dialog.alert({ title, message: text.resetBlocked })
+    return false
+  }
   if (previous) {
-    if (snapshot && canRetry(snapshot, previous)) {
-      options.push({ title: text.retryReset, value: "retry", footer: use })
-    } else {
-      options.push({ title: text.resetBlocked, value: "blocked", disabled: true })
-    }
+    options.push({ title: text.retryReset, value: "retry", footer: use })
   } else if (snapshot) {
     for (const [index, choice] of choices.entries()) {
       options.push({ title: choice.title ?? `${text.resetCredit} ${index + 1}`, value: index, footer: use })
@@ -68,9 +68,11 @@ export async function openResetMenu({ dialog, text, signal, read, consume, pendi
         : count === 0
           ? text.noCredits
           : text.noRedeemableCredits
-    options.push({ title: status, value: "status", disabled: true })
+    // Native select dialogs omit disabled rows, so show a readable status in an alert instead.
+    await dialog.alert({ title, message: status })
+    return false
   }
-  options.push({ title: text.back, value: "back" })
+  options.push({ title: text.backToLimits, value: "back" })
   const selected = await dialog.select({ title, options })
   if (signal.aborted || selected === undefined) return false
   if (!snapshot || selected === "back") return true
@@ -83,8 +85,8 @@ export async function openResetMenu({ dialog, text, signal, read, consume, pendi
     message: retry ? text.confirmRetry : `${text.confirmReset} ${text.resetScope}`,
     label: { confirm: text.useCredit, cancel: text.cancel },
   })
-  if (signal.aborted || confirmed === undefined) return false
-  if (!confirmed) return true
+  // OpenCode 2.4.1 reports Escape as explicit cancellation with the new dialog design.
+  if (signal.aborted || !confirmed) return false
 
   // Re-read after the user confirms; a dialog may have been open while the account or credits changed.
   const current = await read()
