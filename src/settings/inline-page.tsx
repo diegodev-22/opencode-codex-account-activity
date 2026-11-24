@@ -216,7 +216,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
         </For>
       </box>
       <text fg={theme().text.muted} wrapMode="word" selectable={false}>
-        {props.page.section ? props.page.text().inlineHint : props.page.text().navigationHint}
+        {props.page.text().closeHint}
       </text>
     </box>
   )
