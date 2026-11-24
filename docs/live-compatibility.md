@@ -5,8 +5,9 @@ Codex executable; it does not establish compatibility with a signed-in account o
 
 ## Check the environment
 
-Start with OpenCode **2.3.2** and Codex CLI **0.162.1** to match the Windows baseline. Record the exact versions
-you run; a result applies only to the tested combination.
+Test the new OpenCode **2.4.1** release with Codex CLI **0.162.1**. The existing Windows interactive baseline is
+OpenCode **2.3.2** with Codex CLI **0.162.1**; testing 2.4.1 is a new, separate compatibility result. Record the
+exact versions you run; a result applies only to the tested combination.
 
 ```sh
 uname -sm
