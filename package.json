@@ -29,7 +29,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@opencode/plugin": "2.3.2"
+    "@opencode/plugin": "2.4.1"
   },
   "peerDependencies": {
     "@opentui/core": "~0.8.4",
