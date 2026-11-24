@@ -4,7 +4,7 @@ import { VISIBILITY_GROUPS, validThreshold, type Preferences, type Section, type
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
 
-/** Opens native, searchable dialogs. Escape dismisses settings from any section. */
+/** Opens native, searchable settings dialogs. Escape dismisses settings from any section. */
 export async function openSettings(
   dialog: Pick<Dialog, "select" | "prompt" | "alert">,
   preferences: () => Preferences,

@@ -4,7 +4,7 @@ import type { usePlugin } from "@opencode/plugin/tui"
 type Theme = ReturnType<typeof usePlugin>["theme"]
 
 /**
- * Applies the chat palette to the host sidebar scrollbar without changing the scroll layout.
+ * Applies the host theme to the sidebar scrollbar without changing the scroll layout.
  *
  * @remarks
  * The public OpenCode slot API does not expose host scrollbar styling. This adapter checks for

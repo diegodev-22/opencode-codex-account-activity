@@ -190,4 +190,4 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
     })),
   }
 }
-import type { Language } from "./preferences"
+import type { Language } from "./settings/preferences"

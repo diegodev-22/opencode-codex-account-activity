@@ -13,5 +13,5 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["tui.tsx", "src/**/*.ts", "tests/**/*.ts"]
+  "include": ["tui.tsx", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts"]
 }
