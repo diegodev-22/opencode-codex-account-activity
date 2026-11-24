@@ -115,6 +115,14 @@ export default Plugin.define({
       return (await refreshQuota()) ?? null
     }
 
+    /** Reuses the sidebar snapshot or an in-flight first read before starting another request. */
+    async function quotaForResetMenu() {
+      if (quotaJob) return (await quotaJob) ?? null
+      const current = quota()
+      if (current) return current
+      return (await refreshQuota()) ?? null
+    }
+
     function queueQuotaRefresh() {
       if (abort.signal.aborted || queuedQuota) return
       // Coalesce session completions and expired resets. Allow usage to settle and respect the quota cooldown.
@@ -201,6 +209,10 @@ export default Plugin.define({
                     dialog: context.ui.dialog,
                     text: labels,
                     signal: abort.signal,
+                    palette: () => preferences().palette,
+                    showPage: (page) => showInlinePage(context.ui.dialog, page),
+                    initial: quota(),
+                    loadInitial: quotaForResetMenu,
                     read: freshQuota,
                     consume: (request) => consumeReset(request, abort.signal),
                     pending: () => resetState.pending,

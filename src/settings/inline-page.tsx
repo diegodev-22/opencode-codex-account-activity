@@ -8,9 +8,10 @@ import type { Palette, Section } from "./preferences"
 export type Direction = -1 | 1
 export type SettingsSection = "general" | Section
 export type SectionAction = SettingsSection | "back" | "usageResets"
+export type InlineAction = SectionAction | "redeemReset" | "retryReset" | "nextReset"
 export type SettingRow = { id: string; label: () => string } & (
   | { value: () => string; step: (direction: Direction) => Promise<void> }
-  | { action: SectionAction }
+  | { action: InlineAction; detail?: () => string }
 )
 export type InlinePage = {
   title: () => string
@@ -20,7 +21,7 @@ export type InlinePage = {
   rows: readonly SettingRow[]
   selected?: string
 }
-export type PageSelection = { action: SectionAction; id: string }
+export type PageSelection = { action: InlineAction; id: string }
 
 // Reserve one shared value column; changing an option must not move either arrow's hit target.
 const VALUE_WIDTH = 12
@@ -171,15 +172,26 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
                 <Show
                   when={"step" in row}
                   fallback={
-                    <text
-                      fg={selected() ? accent() : theme().text.muted}
-                      width={CONTROL_WIDTH}
-                      textAlign="center"
-                      flexShrink={0}
-                      selectable={false}
-                    >
-                      {"action" in row && row.action === "back" ? "‹" : "›"}
-                    </text>
+                    <box flexDirection="row" alignItems="center">
+                      <text
+                        fg={selected() ? accent() : theme().text.muted}
+                        width={VALUE_WIDTH}
+                        textAlign="right"
+                        flexShrink={0}
+                        selectable={false}
+                      >
+                        {"action" in row ? row.detail?.() : ""}
+                      </text>
+                      <text
+                        fg={selected() ? accent() : theme().text.muted}
+                        width={CONTROL_WIDTH}
+                        textAlign="center"
+                        flexShrink={0}
+                        selectable={false}
+                      >
+                        {"action" in row && row.action === "back" ? "‹" : "›"}
+                      </text>
+                    </box>
                   }
                 >
                   {control(-1)}

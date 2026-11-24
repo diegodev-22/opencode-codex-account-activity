@@ -1,9 +1,13 @@
-import type { Direction, InlinePage, PageSelection, SettingsSection, SettingRow } from "./inline-page"
+import type { Direction, InlineAction, InlinePage, PageSelection, SettingsSection, SettingRow } from "./inline-page"
 import { messages, type Messages } from "./messages"
 import { PALETTE_NAMES, VISIBILITY_GROUPS, type Preferences } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
 const SECTIONS: readonly SettingsSection[] = ["general", "account", "activity", "limits", "subagents"]
+
+function isSettingsSection(action: InlineAction): action is SettingsSection {
+  return SECTIONS.includes(action as SettingsSection)
+}
 
 /** Wraps a finite set of values in the same order for both pointer and keyboard input. */
 function cycle<T>(values: readonly T[], current: T, direction: Direction) {
@@ -32,7 +36,7 @@ export async function openSettings(
         selected: previous,
         rows: SECTIONS.map((page) => ({ id: page, label: () => text()[page], action: page })),
       })
-      if (result === undefined || result.action === "back" || result.action === "usageResets") return
+      if (result === undefined || !isSettingsSection(result.action)) return
       section = result.action
       selected = undefined
       continue
