@@ -7,8 +7,14 @@ export const LEVEL_GLYPHS = ["·", "░", "▒", "▓", "█"] as const
 
 const DAYS_PER_WEEK = 7
 const MAX_CELL_WIDTH = 3
-const WEEKDAY_LABELS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"]
-const MONTH_LABELS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+const WEEKDAY_LABELS = {
+  es: ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"],
+  en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
+}
+const MONTH_LABELS = {
+  es: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+}
 
 type Activity = {
   firstDay: number
@@ -95,10 +101,11 @@ export function activityYear(activity: Activity, year: number): ActivityYear {
   return { start, end, weeks }
 }
 
-/** Formats a timestamp as a UTC day followed by the Spanish month abbreviation. */
-export function shortDate(time: number) {
+/** Formats a UTC date using compact labels that also fit the calendar axis. */
+export function shortDate(time: number, language: Language = "es") {
   const date = new Date(time)
-  return `${date.getUTCDate()} ${MONTH_LABELS[date.getUTCMonth()]}`
+  const month = MONTH_LABELS[language][date.getUTCMonth()]
+  return language === "es" ? `${date.getUTCDate()} ${month}` : `${month} ${date.getUTCDate()}`
 }
 
 /**
@@ -111,7 +118,12 @@ export function shortDate(time: number) {
  * @param width - The number of columns available for weeks, excluding the weekday labels.
  * @param weekdayWidth - The number of columns reserved for weekday labels.
  */
-export function chartBands(width: number, weeks: readonly ActivityWeek[], weekdayWidth = WEEKDAY_WIDTH) {
+export function chartBands(
+  width: number,
+  weeks: readonly ActivityWeek[],
+  weekdayWidth = WEEKDAY_WIDTH,
+  language: Language = "es",
+) {
   const capacity = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1
   const count = Math.ceil(weeks.length / capacity)
   let start = 0
@@ -130,13 +142,13 @@ export function chartBands(width: number, weeks: readonly ActivityWeek[], weekda
         distance = Math.abs(at - ideal)
       }
     }
-    const result = layoutBand(capacity, weeks.slice(start, end), weekdayWidth)
+    const result = layoutBand(capacity, weeks.slice(start, end), weekdayWidth, language)
     start = end
     return result
   })
 }
 
-function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth: number) {
+function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth: number, language: Language) {
   const boundaries = weeks.map(({ month }, week) => week > 0 && month !== weeks[week - 1].month)
   // Allocate width to day cells first; month separators use only the remaining columns.
   const cellWidth = Math.min(MAX_CELL_WIDTH, Math.max(1, Math.floor(width / weeks.length)))
@@ -158,7 +170,7 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
   // Place newer labels first so that they take precedence when month labels would overlap.
   for (let week = weeks.length - 1; week >= 0; week--) {
     if (week !== 0 && !boundaries[week]) continue
-    const label = MONTH_LABELS[weeks[week].month]
+    const label = MONTH_LABELS[language][weeks[week].month]
     const start = Math.min(positions[week], axis.length - label.length)
     if (start < 0 || start + label.length > nextStart) continue
     axis.splice(start, label.length, ...label)
@@ -168,7 +180,7 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
   return {
     axis: axis.join("").trimEnd(),
     cellWidth,
-    rows: WEEKDAY_LABELS.map((label, day) => ({
+    rows: WEEKDAY_LABELS[language].map((label, day) => ({
       label,
       cells: weeks.map(({ days }, week) => ({
         day: days[day],
@@ -178,3 +190,4 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
     })),
   }
 }
+import type { Language } from "./preferences"

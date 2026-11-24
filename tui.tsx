@@ -13,6 +13,9 @@ import {
   type ActivityDay,
 } from "./src/activity-calendar"
 import { readQuota, readUsage, type CodexQuota, type CodexUsage, type QuotaWindow } from "./src/codex-account"
+import { messages, type Messages } from "./src/messages"
+import { DEFAULT_PREFERENCES, readPreferences, type Language, type Palette, type Preferences } from "./src/preferences"
+import { openSettings } from "./src/settings-menu"
 import { styleSidebarScrollbar } from "./src/sidebar-scrollbar"
 
 type TuiContext = ReturnType<typeof usePlugin>
@@ -28,16 +31,35 @@ const QUOTA_BAR_WIDTH = 12
 const SIDEBAR_RIGHT_GUTTER = 2
 const COMPACT_TERMINAL_HEIGHT = 38
 const REFRESH_COMMAND_ID = "opencode.codex-account-activity.refresh"
+const SETTINGS_COMMAND_ID = "opencode.codex-account-activity.settings"
 
-const PINK_DARK = {
-  accent: "#ff79b9",
-  levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"],
+const PALETTES = {
+  rose: {
+    dark: { accent: "#ff79b9", levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"] },
+    light: { accent: "#a82465", levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"] },
+  },
+  blue: {
+    dark: { accent: "#82baff", levels: ["#385c91", "#4e7bb9", "#6ea7ee", "#a8ceff"] },
+    light: { accent: "#21599a", levels: ["#5881b2", "#396da8", "#245a98", "#17447d"] },
+  },
+  teal: {
+    dark: { accent: "#65d8c7", levels: ["#2e716a", "#38948a", "#52c7b6", "#9cebdd"] },
+    light: { accent: "#146b61", levels: ["#4d887f", "#337b70", "#16685e", "#10534b"] },
+  },
 }
-const PINK_LIGHT = {
-  accent: "#a82465",
-  levels: ["#bc5285", "#ad3771", "#9c235e", "#821146"],
+type Accent = (typeof PALETTES)[Palette]["dark"]
+type Appearance = { theme: Theme; accent: Accent; text: Messages; language: Language }
+const syncTime = {
+  es: new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", hour12: false }),
+  en: new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }),
 }
-const syncTime = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", hour12: false })
+const ACCOUNT_METRICS = [
+  "lifetimeTokens",
+  "peakDailyTokens",
+  "longestRunningTurnSec",
+  "currentStreakDays",
+  "longestStreakDays",
+] as const
 
 function record(value: unknown) {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
@@ -50,10 +72,10 @@ function record(value: unknown) {
  * An elapsed reset time does not confirm that Codex has opened a new window. The label reports
  * that verification is pending rather than assuming the limit has reset.
  */
-function quotaCountdown(resetAt: number | null, now: number, compact = false) {
-  if (resetAt === null) return compact ? "—" : "Reinicio sin hora"
+function quotaCountdown(resetAt: number | null, now: number, text: Messages, compact = false) {
+  if (resetAt === null) return compact ? "—" : text.noResetTime
   const seconds = Math.ceil((resetAt - now) / 1000)
-  if (seconds <= 0) return compact ? "Verificando" : "Verificando reinicio"
+  if (seconds <= 0) return compact ? text.checking : text.checkingReset
   const days = Math.floor(seconds / 86_400)
   const hours = Math.floor(seconds / 3600) % 24
   const minutes = Math.floor(seconds / 60) % 60
@@ -65,7 +87,7 @@ function quotaCountdown(resetAt: number | null, now: number, compact = false) {
   ]
     .filter(Boolean)
     .join(" ")
-  return compact ? remaining : `Reinicio en ${remaining}`
+  return compact ? remaining : `${text.resetIn} ${remaining}`
 }
 
 /** Returns separate filled and unfilled segments so the renderer can color them independently. */
@@ -77,8 +99,8 @@ function quotaBar(used: number, width = QUOTA_BAR_WIDTH) {
   return ["█".repeat(solid) + partial, "░".repeat(width - solid - Number(Boolean(partial)))]
 }
 
-function formatTokens(value: number | null) {
-  return value === null ? "—" : Math.round(value).toLocaleString()
+function formatTokens(value: number | null, language: Language) {
+  return value === null ? "—" : Math.round(value).toLocaleString(language)
 }
 
 function formatDuration(seconds: number | null) {
@@ -91,14 +113,21 @@ function formatDuration(seconds: number | null) {
   return `${remainder}s`
 }
 
-function formatDays(days: number | null) {
-  return days === null ? "—" : `${days} ${days === 1 ? "día" : "días"}`
+function formatDays(days: number | null, text: Messages) {
+  return days === null ? "—" : `${days} ${days === 1 ? text.day : text.days}`
 }
 
-function pinkPalette(theme: Theme) {
+/** Formats each account metric without treating a missing value as a measured zero. */
+function formatMetric(key: (typeof ACCOUNT_METRICS)[number], value: number | null, appearance: Appearance) {
+  if (key === "longestRunningTurnSec") return formatDuration(value)
+  if (key === "currentStreakDays" || key === "longestStreakDays") return formatDays(value, appearance.text)
+  return formatTokens(value, appearance.language)
+}
+
+function accentPalette(theme: Theme, palette: Palette) {
   // Use the base text color as a proxy for terminal contrast when selecting the accent palette.
   const { r, g, b } = theme.text.base
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? PINK_LIGHT : PINK_DARK
+  return PALETTES[palette][0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5 ? "light" : "dark"]
 }
 
 function measureWidth(setWidth: (width: number) => void, padding = 0) {
@@ -110,7 +139,7 @@ function measureWidth(setWidth: (width: number) => void, padding = 0) {
 }
 
 /** Moves the value below the label when both cannot fit on one line without wrapping the value. */
-function MetricRow(props: { label: string; value: string; theme: Theme; width: number; primary?: boolean }) {
+function MetricRow(props: Appearance & { label: string; value: string; width: number; primary?: boolean }) {
   const stacked = () => props.label.length + 1 + props.value.length > props.width
   return (
     <box flexDirection={stacked() ? "column" : "row"} justifyContent="space-between" columnGap={1}>
@@ -118,7 +147,7 @@ function MetricRow(props: { label: string; value: string; theme: Theme; width: n
         {props.label}
       </text>
       <text
-        fg={props.primary ? pinkPalette(props.theme).accent : props.theme.text.base}
+        fg={props.primary ? props.accent.accent : props.theme.text.base}
         alignSelf={stacked() ? "flex-end" : "auto"}
         flexShrink={0}
         wrapMode="none"
@@ -130,17 +159,19 @@ function MetricRow(props: { label: string; value: string; theme: Theme; width: n
 }
 
 /** Renders one quota window, distinguishing an unavailable window from one with zero usage. */
-function QuotaRow(props: {
-  label: string
-  window: QuotaWindow | null
-  now: number
-  inline: boolean
-  width: number
-  theme: Theme
-}) {
-  const accent = () => pinkPalette(props.theme).accent
+function QuotaRow(
+  props: Appearance & {
+    label: string
+    window: QuotaWindow | null
+    now: number
+    inline: boolean
+    width: number
+    countdown: boolean
+  },
+) {
+  const accent = () => props.accent.accent
   const muted = () => props.theme.text.muted
-  const percent = () => `${(props.window?.used ?? 0).toLocaleString("es", { maximumFractionDigits: 2 })}%`
+  const percent = () => `${(props.window?.used ?? 0).toLocaleString(props.language, { maximumFractionDigits: 2 })}%`
   const countdownWidth = 15
   // Reserve space for the labels and inline countdown first. The bar can shrink to zero columns.
   const barWidth = () =>
@@ -153,8 +184,10 @@ function QuotaRow(props: {
     )
   const bar = createMemo(() => quotaBar(props.window?.used ?? 0, barWidth()))
   const countdown = () => {
-    const full = quotaCountdown(props.window?.resetAt ?? null, props.now)
-    return full.length <= props.width ? full : quotaCountdown(props.window?.resetAt ?? null, props.now, true)
+    const full = quotaCountdown(props.window?.resetAt ?? null, props.now, props.text)
+    return full.length <= props.width
+      ? full
+      : quotaCountdown(props.window?.resetAt ?? null, props.now, props.text, true)
   }
 
   return (
@@ -163,7 +196,7 @@ function QuotaRow(props: {
         <text fg={props.theme.text.base}>
           <b>{props.label}</b>
         </text>
-        <Show when={props.window} fallback={<text fg={muted()}>No disponible</text>}>
+        <Show when={props.window} fallback={<text fg={muted()}>{props.text.missing}</text>}>
           {(window) => (
             <box flexDirection="row" columnGap={1} flexShrink={0}>
               <text fg={props.theme.text.base} flexShrink={0} wrapMode="none">
@@ -173,14 +206,14 @@ function QuotaRow(props: {
               </text>
               <Show when={props.inline}>
                 <text fg={muted()} width={countdownWidth} wrapMode="none" textAlign="right">
-                  {quotaCountdown(window().resetAt, props.now, true)}
+                  {quotaCountdown(window().resetAt, props.now, props.text, true)}
                 </text>
               </Show>
             </box>
           )}
         </Show>
       </box>
-      <Show when={!props.inline && props.window}>
+      <Show when={props.countdown && !props.inline && props.window}>
         <text fg={muted()} alignSelf="flex-end" wrapMode="none">
           {countdown()}
         </text>
@@ -196,28 +229,30 @@ function QuotaRow(props: {
  * Without a successful snapshot, the panel reports loading or failure. If a refresh fails after
  * a successful read, it retains the previous values and marks them as stale.
  */
-function QuotaPanel(props: {
-  quota: CodexQuota | null
-  error: boolean
-  now: number
-  width: number
-  short: boolean
-  theme: Theme
-}) {
+function QuotaPanel(
+  props: Appearance & {
+    quota: CodexQuota | null
+    error: boolean
+    now: number
+    width: number
+    short: boolean
+    preferences: Preferences
+  },
+) {
   // Use the inline countdown to save vertical space only when the sidebar is wide enough.
-  const inline = () => props.short && props.width >= 33
+  const inline = () => props.preferences.countdown && props.short && props.width >= 33
   const muted = () => props.theme.text.muted
-  const accent = () => pinkPalette(props.theme).accent
+  const accent = () => props.accent.accent
   const warning = () => props.theme.text.feedback.warning.base
   return (
     <box flexDirection="column" gap={props.short ? 0 : 1}>
       <box flexDirection="row" justifyContent="space-between" columnGap={1}>
         <text fg={accent()}>
-          <b>Límites de Codex</b>
+          <b>{props.text.limits}</b>
         </text>
         <Show when={props.quota && props.width >= 20}>
           <text fg={muted()} flexShrink={0}>
-            {inline() ? "Reinicio" : "Uso"}
+            {inline() ? props.text.reset : props.text.usage}
           </text>
         </Show>
       </box>
@@ -225,30 +260,32 @@ function QuotaPanel(props: {
         when={props.quota}
         fallback={
           <text fg={props.error ? warning() : muted()}>
-            {props.error ? "No se pudieron consultar los límites" : "Consultando límites…"}
+            {props.error ? props.text.limitsError : props.text.limitsLoading}
           </text>
         }
       >
         {(snapshot) => (
           <box flexDirection="column" gap={props.short ? 0 : 1}>
-            <QuotaRow
-              label="5 horas"
-              window={snapshot().fiveHours}
-              now={props.now}
-              inline={inline()}
-              width={props.width}
-              theme={props.theme}
-            />
-            <QuotaRow
-              label="Semanal"
-              window={snapshot().weekly}
-              now={props.now}
-              inline={inline()}
-              width={props.width}
-              theme={props.theme}
-            />
+            <For each={["fiveHours", "weekly"] as const}>
+              {(key) => (
+                <Show when={props.preferences[key]}>
+                  <QuotaRow
+                    label={props.text[key]}
+                    window={snapshot()[key]}
+                    now={props.now}
+                    inline={inline()}
+                    countdown={props.preferences.countdown}
+                    width={props.width}
+                    theme={props.theme}
+                    accent={props.accent}
+                    text={props.text}
+                    language={props.language}
+                  />
+                </Show>
+              )}
+            </For>
             <Show when={props.error}>
-              <text fg={warning()}>Sin actualizar · último dato</text>
+              <text fg={warning()}>{props.text.lastData}</text>
             </Show>
           </box>
         )}
@@ -260,14 +297,6 @@ function QuotaPanel(props: {
 type SessionCache = TuiContext["data"]["session"]
 type SubagentState = "running" | "succeeded" | "failed" | "interrupted" | "waiting"
 type SubagentModel = { id: string; providerID: string; variant?: string }
-
-const SUBAGENT_STATES = {
-  running: "En curso",
-  succeeded: "Completado",
-  failed: "Error",
-  interrupted: "Interrumpido",
-  waiting: "En espera",
-} satisfies Record<SubagentState, string>
 
 /** Parses a model reference from a subagent tool call: `provider/model` with an optional `#variant` suffix. */
 function requestedModel(value: unknown): SubagentModel | undefined {
@@ -360,10 +389,10 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
       return [
         {
           id,
-          name: child.agent || "Subagente",
-          title: taskTitle(title, model?.id ?? "", model?.variant ?? "") || "Tarea sin título",
-          model: model?.id ?? "modelo sin dato",
-          effort: model?.variant ?? "predeterminado",
+          name: child.agent,
+          title: taskTitle(title, model?.id ?? "", model?.variant ?? ""),
+          model: model?.id,
+          effort: model?.variant,
           state,
           updated: child.time.updated,
         },
@@ -373,12 +402,20 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
 }
 
 /** Summarizes linked subagents and lets the user open a child session; it does not replay their activity. */
-function SubagentPanel(props: { sessionID: string; context: TuiContext; width: number; short: boolean }) {
+function SubagentPanel(
+  props: Appearance & {
+    sessionID: string
+    context: TuiContext
+    width: number
+    short: boolean
+    preferences: Preferences
+  },
+) {
   const entries = createMemo(() => subagentEntries(props.context.data.session, props.sessionID))
   const active = createMemo(() => entries().filter((entry) => entry.state === "running").length)
   const theme = () => props.context.theme
   const muted = () => theme().text.muted
-  const accent = () => pinkPalette(theme()).accent
+  const accent = () => props.accent.accent
 
   function stateColor(state: SubagentState) {
     if (state === "running") return accent()
@@ -401,19 +438,32 @@ function SubagentPanel(props: { sessionID: string; context: TuiContext; width: n
           >
             <box flexDirection="row" justifyContent="space-between" columnGap={1}>
               <text fg={theme().text.base} selectable={false} wrapMode="none" truncate>
-                <span style={{ fg: stateColor(entry.state) }}>{entry.state === "running" ? "● " : "○ "}</span>
-                <b>{entry.name}</b>
+                <Show when={props.preferences.agentStatus}>
+                  <span style={{ fg: stateColor(entry.state) }}>{entry.state === "running" ? "● " : "○ "}</span>
+                </Show>
+                <b>{entry.name || props.text.subagent}</b>
               </text>
-              <text fg={stateColor(entry.state)} flexShrink={0} selectable={false} wrapMode="none">
-                {SUBAGENT_STATES[entry.state]}
-              </text>
+              <Show when={props.preferences.agentStatus}>
+                <text fg={stateColor(entry.state)} flexShrink={0} selectable={false} wrapMode="none">
+                  {props.text[entry.state]}
+                </text>
+              </Show>
             </box>
-            <text fg={muted()} selectable={false} wrapMode="none" truncate>
-              {`${entry.model} · ${entry.effort}`}
-            </text>
-            <text fg={muted()} selectable={false} wrapMode="word">
-              {entry.title}
-            </text>
+            <Show when={props.preferences.agentModel || props.preferences.agentEffort}>
+              <text fg={muted()} selectable={false} wrapMode="none" truncate>
+                {[
+                  props.preferences.agentModel ? (entry.model ?? props.text.noModel) : "",
+                  props.preferences.agentEffort ? (entry.effort ?? props.text.defaultEffort) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </text>
+            </Show>
+            <Show when={props.preferences.agentTask}>
+              <text fg={muted()} selectable={false} wrapMode="word">
+                {entry.title || props.text.noTask}
+              </text>
+            </Show>
           </box>
         )}
       </For>
@@ -425,15 +475,15 @@ function SubagentPanel(props: { sessionID: string; context: TuiContext; width: n
       <box flexDirection="column" gap={props.short ? 0 : 1}>
         <box flexDirection={props.width >= 23 ? "row" : "column"} justifyContent="space-between" columnGap={1}>
           <text fg={accent()}>
-            <b>Subagentes</b>
+            <b>{props.text.subagents}</b>
           </text>
-          <Show when={entries().length > 0}>
+          <Show when={props.preferences.activeCount && entries().length > 0}>
             <text fg={theme().text.base} flexShrink={0} wrapMode="none">
-              {active()} en curso
+              {active()} {props.text.runningCount}
             </text>
           </Show>
         </box>
-        <Show when={entries().length > 0} fallback={<text fg={muted()}>Aún no hay subagentes</text>}>
+        <Show when={entries().length > 0} fallback={<text fg={muted()}>{props.text.noSubagents}</text>}>
           <box flexDirection="column">{renderEntries()}</box>
         </Show>
       </box>
@@ -448,30 +498,39 @@ function SubagentPanel(props: { sessionID: string; context: TuiContext; width: n
  * The selected year stays within the current snapshot's bounds. The calendar module computes
  * the display spacing and mouse hit-test offsets from the same column grid.
  */
-function ActivityChart(props: { chart: Activity; theme: Theme; width: number; short: boolean }) {
+function ActivityChart(
+  props: Appearance & {
+    chart: Activity
+    width: number
+    short: boolean
+    preferences: Preferences
+  },
+) {
   // An unset selection follows the latest year as new snapshots arrive or the UTC year changes.
   const [selectedYear, setSelectedYear] = createSignal<number>()
   const [hovered, setHovered] = createSignal<ActivityDay | null>(null)
+  const dayDetail = () => (props.preferences.dayDetails ? hovered() : null)
+  const dateLabel = (day: number) => shortDate(day, props.language)
   const year = () =>
     Math.max(props.chart.firstYear, Math.min(props.chart.latestYear, selectedYear() ?? props.chart.latestYear))
   const page = createMemo(() => activityYear(props.chart, year()))
   const weekdayWidth = () => (props.width < 18 ? 2 : WEEKDAY_WIDTH)
-  const bands = createMemo(() => chartBands(props.width - weekdayWidth(), page().weeks, weekdayWidth()))
+  const bands = createMemo(() => chartBands(props.width - weekdayWidth(), page().weeks, weekdayWidth(), props.language))
   const dateRange = () => {
     const { start, end } = page()
-    return start === end ? shortDate(start) : `${shortDate(start)} – ${shortDate(end)}`
+    return start === end ? dateLabel(start) : `${dateLabel(start)} – ${dateLabel(end)}`
   }
   const title = () => {
-    const day = hovered()
-    return day ? shortDate(day.date) : "Actividad diaria"
+    const day = dayDetail()
+    return day ? dateLabel(day.date) : props.text.activity
   }
   const subtitle = () => {
-    const day = hovered()
-    return day ? `${formatTokens(day.tokens)} tokens` : dateRange()
+    const day = dayDetail()
+    return day ? `${formatTokens(day.tokens, props.language)} tokens` : dateRange()
   }
   const fits = () => props.width >= title().length + 1 + subtitle().length
   const muted = () => props.theme.text.muted
-  const accent = () => pinkPalette(props.theme).accent
+  const accent = () => props.accent.accent
   const yearLimit = (direction: number) => (direction < 0 ? props.chart.firstYear : props.chart.latestYear)
 
   function yearArrow(direction: number) {
@@ -505,7 +564,7 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
             {subtitle()}
           </text>
         </box>
-        <Show when={props.chart.firstYear !== props.chart.latestYear}>
+        <Show when={props.preferences.yearNavigation && props.chart.firstYear !== props.chart.latestYear}>
           <box flexDirection="row" alignSelf="flex-end" columnGap={1}>
             {yearArrow(-1)}
             <text fg={props.theme.text.base}>
@@ -529,7 +588,7 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
                     wrapMode="none"
                     selectable={false}
                     onMouseMove={(event) => {
-                      if (!event.currentTarget) return
+                      if (!props.preferences.dayDetails || !event.currentTarget) return
                       // Convert terminal coordinates to row coordinates. Cell offsets already include weekday labels.
                       const x = event.x - event.currentTarget.x
                       const cell = row.cells.find(({ start }) => x >= start && x < start + band.cellWidth)
@@ -540,7 +599,7 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
                     {row.label.padEnd(weekdayWidth())}
                     <For each={row.cells}>
                       {({ day, gap }) => (
-                        <span style={{ fg: day?.level ? pinkPalette(props.theme).levels[day.level - 1] : muted() }}>
+                        <span style={{ fg: day?.level ? props.accent.levels[day.level - 1] : muted() }}>
                           {gap +
                             (day?.level
                               ? LEVEL_GLYPHS[day.level].repeat(band.cellWidth)
@@ -560,7 +619,7 @@ function ActivityChart(props: { chart: Activity; theme: Theme; width: number; sh
 }
 
 /**
- * Registers the Codex activity sidebar and manual refresh command in OpenCode.
+ * Registers the Codex sidebar, user preferences, and manual refresh in OpenCode.
  *
  * @remarks
  * Account snapshots and background refreshes belong to the plugin instance. Each sidebar render
@@ -570,9 +629,12 @@ export default Plugin.define({
   id: "opencode.codex-account-activity",
   setup(context) {
     const abort = new AbortController()
+    const [stored, updatePreferences] = context.storage.store("preferences", { initial: DEFAULT_PREFERENCES })
+    const preferences = createMemo(() => readPreferences(stored))
+    const text = () => messages(preferences().language)
     const [usage, setUsage] = createSignal<CodexUsage | null>(null)
     const [loading, setLoading] = createSignal(true)
-    const [error, setError] = createSignal("")
+    const [error, setError] = createSignal(false)
     const [updatedAt, setUpdatedAt] = createSignal(0)
     const [quota, setQuota] = createSignal<CodexQuota | null>(null)
     const [quotaError, setQuotaError] = createSignal(false)
@@ -589,13 +651,14 @@ export default Plugin.define({
     let queuedQuota: ReturnType<typeof setTimeout> | undefined
     let lastQuotaAttempt = 0
     const checkedResets = new Set<number>()
+    let settingsOpen = false
 
     // Keep the last successful activity snapshot and its timestamp if a refresh fails.
     function refresh() {
       if (abort.signal.aborted) return
       if (activityJob) return activityJob
       setLoading(true)
-      setError("")
+      setError(false)
       activityJob = readUsage(abort.signal)
         .then((result) => {
           if (abort.signal.aborted) return
@@ -603,8 +666,7 @@ export default Plugin.define({
           setUpdatedAt(Date.now())
         })
         .catch(() => {
-          if (!abort.signal.aborted)
-            setError("No se pudieron leer las estadísticas. Revisa el inicio de sesión de Codex.")
+          if (!abort.signal.aborted) setError(true)
         })
         .finally(() => {
           activityJob = undefined
@@ -680,7 +742,7 @@ export default Plugin.define({
       commands: [
         {
           id: REFRESH_COMMAND_ID,
-          title: "Actualizar actividad y límites de Codex",
+          title: text().refresh,
           group: "Codex",
           palette: true,
           slash: { name: "codex-activity" },
@@ -688,15 +750,42 @@ export default Plugin.define({
           run: async () => {
             await Promise.all([refresh(), refreshQuota()])
             if (abort.signal.aborted) return
-            const problem = error() || (quotaError() ? "No se pudieron actualizar los límites de Codex" : "")
+            const problem = error() ? text().activityError : quotaError() ? text().refreshFailed : undefined
             context.ui.toast.show({
-              message: problem || "Actividad y límites de Codex actualizados",
+              message: problem ?? text().refreshed,
               variant: problem ? "warning" : "success",
             })
           },
         },
+        {
+          id: SETTINGS_COMMAND_ID,
+          title: text().settings,
+          group: "Codex",
+          palette: true,
+          slash: { name: "codex-activity-settings" },
+          run: async () => {
+            if (settingsOpen || abort.signal.aborted) return
+            settingsOpen = true
+            try {
+              await openSettings(
+                context.ui.dialog,
+                preferences,
+                async (mutation) => {
+                  try {
+                    await updatePreferences(mutation)
+                  } catch {
+                    if (!abort.signal.aborted) context.ui.toast.show({ message: text().saveFailed, variant: "warning" })
+                  }
+                },
+                abort.signal,
+              )
+            } finally {
+              settingsOpen = false
+            }
+          },
+        },
       ],
-      bindings: [REFRESH_COMMAND_ID],
+      bindings: [REFRESH_COMMAND_ID, SETTINGS_COMMAND_ID],
     }))
 
     const stopSlot = context.ui.slot({
@@ -704,12 +793,19 @@ export default Plugin.define({
       render: (input) => {
         const dimensions = useTerminalDimensions()
         const short = () => dimensions().height < COMPACT_TERMINAL_HEIGHT
+        const appearance = createMemo<Appearance>(() => ({
+          theme: context.theme,
+          accent: accentPalette(context.theme, preferences().palette),
+          text: text(),
+          language: preferences().language,
+        }))
+        const showActivity = () => preferences().account || preferences().activity
         const [width, setWidth] = createSignal(35)
         const [panel, setPanel] = createSignal<BoxRenderable>()
         createEffect(() => {
           const box = panel()
           const theme = context.theme
-          if (!box) return
+          if (!box || !(showActivity() || preferences().limits || preferences().subagents)) return
           let disposed = false
           let restore: (() => void) | undefined
           // Defer the ancestor lookup until OpenTUI has had a chance to attach the panel to the host layout.
@@ -730,82 +826,89 @@ export default Plugin.define({
             paddingRight={SIDEBAR_RIGHT_GUTTER}
             onSizeChange={measureWidth(setWidth, SIDEBAR_RIGHT_GUTTER)}
           >
-            <text fg={pinkPalette(context.theme).accent}>
-              <b>Cuenta Codex</b>
-            </text>
-            <Show
-              when={usage()?.summary}
-              fallback={
-                <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
-                  {loading() ? "Consultando actividad…" : error()}
+            <Show when={showActivity()}>
+              <Show when={preferences().account}>
+                <text fg={appearance().accent.accent}>
+                  <b>{text().account}</b>
                 </text>
-              }
-            >
-              {(summary) => (
-                <box flexDirection="column" gap={1}>
-                  <box flexDirection="column">
-                    <MetricRow
-                      theme={context.theme}
-                      width={width()}
-                      primary
-                      label="Tokens de por vida"
-                      value={formatTokens(summary().lifetimeTokens)}
-                    />
-                    <MetricRow
-                      theme={context.theme}
-                      width={width()}
-                      label="Pico diario"
-                      value={formatTokens(summary().peakDailyTokens)}
-                    />
-                    <MetricRow
-                      theme={context.theme}
-                      width={width()}
-                      label="Tarea más larga"
-                      value={formatDuration(summary().longestRunningTurnSec)}
-                    />
-                    <MetricRow
-                      theme={context.theme}
-                      width={width()}
-                      label="Racha actual"
-                      value={formatDays(summary().currentStreakDays)}
-                    />
-                    <MetricRow
-                      theme={context.theme}
-                      width={width()}
-                      label="Mejor racha"
-                      value={formatDays(summary().longestStreakDays)}
-                    />
-                  </box>
-                  <Show
-                    when={chart()}
-                    fallback={<text fg={context.theme.text.muted}>Sin actividad diaria registrada</text>}
-                  >
-                    {(data) => <ActivityChart chart={data()} theme={context.theme} width={width()} short={short()} />}
+              </Show>
+              <Show
+                when={usage()?.summary}
+                fallback={
+                  <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
+                    {loading() ? text().activityLoading : error() ? text().activityError : ""}
+                  </text>
+                }
+              >
+                {(summary) => (
+                  <Show when={preferences().account && ACCOUNT_METRICS.some((key) => preferences()[key])}>
+                    <box flexDirection="column">
+                      <For each={ACCOUNT_METRICS}>
+                        {(key) => (
+                          <Show when={preferences()[key]}>
+                            <MetricRow
+                              {...appearance()}
+                              width={width()}
+                              primary={key === "lifetimeTokens"}
+                              label={text()[key]}
+                              value={formatMetric(key, summary()[key], appearance())}
+                            />
+                          </Show>
+                        )}
+                      </For>
+                    </box>
                   </Show>
-                  <box flexDirection="row" justifyContent="space-between" columnGap={1}>
-                    <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
-                      {loading() ? "Actualizando…" : error() ? "Sin actualizar" : "Actualizado"}
-                    </text>
-                    <Show when={!loading() && updatedAt()}>
-                      {(time) => (
-                        <text fg={context.theme.text.muted} flexShrink={0} wrapMode="none">
-                          {syncTime.format(time())}
-                        </text>
-                      )}
-                    </Show>
-                  </box>
+                )}
+              </Show>
+              <Show when={preferences().activity && usage()}>
+                <Show when={chart()} fallback={<text fg={context.theme.text.muted}>{text().noActivity}</text>}>
+                  {(data) => (
+                    <ActivityChart
+                      {...appearance()}
+                      chart={data()}
+                      width={width()}
+                      short={short()}
+                      preferences={preferences()}
+                    />
+                  )}
+                </Show>
+              </Show>
+              <Show when={preferences().account && preferences().syncStatus && usage()}>
+                <box flexDirection="row" justifyContent="space-between" columnGap={1}>
+                  <text fg={error() ? context.theme.text.feedback.warning.base : context.theme.text.muted}>
+                    {loading() ? text().updating : error() ? text().stale : text().updated}
+                  </text>
+                  <Show when={!loading() && updatedAt()}>
+                    {(time) => (
+                      <text fg={context.theme.text.muted} flexShrink={0} wrapMode="none">
+                        {syncTime[preferences().language].format(time())}
+                      </text>
+                    )}
+                  </Show>
                 </box>
-              )}
+              </Show>
             </Show>
-            <QuotaPanel
-              quota={quota()}
-              error={quotaError()}
-              now={now()}
-              theme={context.theme}
-              width={width()}
-              short={short()}
-            />
-            <SubagentPanel sessionID={input.sessionID} context={context} width={width()} short={short()} />
+            <Show when={preferences().limits}>
+              <QuotaPanel
+                {...appearance()}
+                quota={quota()}
+                error={quotaError()}
+                now={now()}
+                width={width()}
+                short={short()}
+                preferences={preferences()}
+              />
+            </Show>
+            <Show when={preferences().subagents}>
+              <SubagentPanel
+                {...appearance()}
+                sessionID={input.sessionID}
+                context={context}
+                width={width()}
+                short={short()}
+                preferences={preferences()}
+              />
+            </Show>
           </box>
         )
       },
