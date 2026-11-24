@@ -28,11 +28,41 @@ Linux or macOS verified.
 - On Linux and macOS, make sure `codex` is an executable on the `PATH` inherited by OpenCode. Shell aliases
   and functions are not available to the plugin.
 
+## Agent-assisted installation
+
+When asked to install this repository, an agent should:
+
+1. Check whether the Codex CLI is available and signed in:
+
+   ```sh
+   codex --version
+   codex login status
+   codex app-server --help
+   ```
+
+   On Linux and macOS, also confirm that `codex` resolves to an executable on `PATH` with `command -v codex`.
+   In PowerShell, use `Get-Command codex -ErrorAction SilentlyContinue`. If Codex is missing, stop and direct the user
+   to the [official installation guide](https://developers.openai.com/codex/cli); do not install software or start
+   sign-in without the user's permission. If the user is not signed in, ask them to run `codex login` themselves
+   with a ChatGPT account that provides activity and rate-limit data.
+
+2. Install the repository as one directory under the OpenCode global `plugins/` directory, following
+   [Local installation](#local-installation). Keep `package.json`, `tui.tsx`, and `src/` together; do not flatten
+   their contents into `plugins/`.
+3. Add `./plugins/codex-account-activity` to the existing `plugins` array in the global `cli.json`. Preserve all
+   other configuration and plugin entries.
+4. Ask the user to run `/reload` or restart OpenCode, then verify that the sidebar and `/codex-activity` command load.
+
+This plugin extends the OpenCode terminal UI, not the Desktop GUI. It does not install or authenticate the Codex CLI.
+Although it attempts to launch Codex when loading account data, it does not check prerequisites in advance or
+distinguish a missing CLI from other account-read failures in the UI.
+
 ## Local installation
 
-Copy the complete plugin directory to `~/.config/opencode/plugins/codex-account-activity`. If you use `XDG_CONFIG_HOME`,
-put it under `$XDG_CONFIG_HOME/opencode/plugins/` instead. Add the relative entry to the existing `plugins` array in
-the global `cli.json`; keep any other settings or plugin entries.
+Clone this repository or copy its complete plugin directory to `~/.config/opencode/plugins/codex-account-activity`.
+If you use `XDG_CONFIG_HOME`, put it under `$XDG_CONFIG_HOME/opencode/plugins/` instead. Add the relative entry to
+the existing `plugins` array in `~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`); keep any
+other settings or plugin entries.
 
 ```json
 {
