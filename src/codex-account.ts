@@ -309,7 +309,7 @@ function readResetCredits(value: unknown): { resetCredits?: ResetCredits } {
           return []
         }
         seen.add(id)
-        // Backend-provided titles are plain terminal text, not formatting or terminal escape sequences.
+        // Strip terminal control characters before rendering backend-provided titles as plain text.
         const label =
           typeof title === "string"
             ? title
