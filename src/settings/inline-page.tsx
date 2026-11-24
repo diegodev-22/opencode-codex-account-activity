@@ -35,7 +35,6 @@ export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialo
       () => (
         <InlineSettings
           page={page}
-          close={() => dialog.clear()}
           choose={(next) => {
             selection = next
             dialog.clear()
@@ -48,7 +47,7 @@ export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialo
 }
 
 /** Uses the same increment action for the keyboard, row clicks, and the individual arrow hit targets. */
-function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelection) => void; close: () => void }) {
+function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelection) => void }) {
   const context = usePlugin()
   const dimensions = useTerminalDimensions()
   const rows = props.page.rows
@@ -62,7 +61,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   const horizontalInset = () => (dimensions().width >= 60 ? 3 : dimensions().width >= 36 ? 2 : 1)
   const verticalInset = () => (dimensions().height >= 18 ? 1 : 0)
   // Reserve room for the host frame, heading, and footer before allocating space to the list.
-  const rowBudget = () => Math.max(1, dimensions().height - (props.page.section ? 11 : 10) - 3 * verticalInset())
+  const rowBudget = () => Math.max(1, dimensions().height - 10 - 3 * verticalInset())
   const rowGap = () => (rowBudget() >= rows.length * 2 - 1 ? 1 : 0)
   const rowCount = () => Math.floor((rowBudget() + rowGap()) / (1 + rowGap()))
   const start = () => Math.max(0, Math.min(active() - rowCount() + 1, rows.length - rowCount()))
@@ -116,29 +115,10 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
 
   return (
     <box flexDirection="column" gap={1} paddingX={horizontalInset()} paddingY={verticalInset()}>
-      <box flexDirection="column" paddingLeft={LABEL_GUTTER}>
-        <Show when={props.page.section}>
-          <text fg={theme().text.muted} wrapMode="none" truncate selectable={false}>
-            {props.page.title()}
-          </text>
-        </Show>
-        <box flexDirection="row" alignItems="center" gap={1}>
-          <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
-            <b>{heading()}</b>
-          </text>
-          <text
-            fg={theme().text.muted}
-            width={CONTROL_WIDTH}
-            flexShrink={0}
-            textAlign="center"
-            selectable={false}
-            onMouseUp={(event) => {
-              if (event.button === 0) props.close()
-            }}
-          >
-            ×
-          </text>
-        </box>
+      <box paddingLeft={LABEL_GUTTER}>
+        <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
+          <b>{heading()}</b>
+        </text>
       </box>
       <box
         flexDirection="column"
