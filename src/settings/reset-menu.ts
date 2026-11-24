@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto"
-import type { Dialog, DialogSelectOption } from "@opencode/plugin/tui/context"
+import type { Dialog } from "@opencode/plugin/tui/context"
+import type { InlinePage, PageSelection, SettingRow } from "./inline-page"
 import type { CodexQuota, ResetOutcome, ResetRequest } from "../codex-account"
 import type { Messages } from "./messages"
+import type { Palette } from "./preferences"
 
 export type ResetAttempt = { request: ResetRequest; accountId?: string }
 
 type ResetMenu = {
-  dialog: Pick<Dialog, "select" | "confirm" | "alert">
+  dialog: Pick<Dialog, "confirm" | "alert">
   text: Messages
   signal: AbortSignal
+  palette: () => Palette
+  showPage: (page: InlinePage) => Promise<PageSelection | undefined>
+  initial?: CodexQuota | null
+  loadInitial: () => Promise<CodexQuota | null>
   read: () => Promise<CodexQuota | null>
   consume: (request: ResetRequest) => Promise<ResetOutcome>
   pending: () => ResetAttempt | null
@@ -39,28 +45,58 @@ function canRetry(snapshot: CodexQuota, attempt: ResetAttempt) {
  *
  * @returns Whether the settings workflow should return to the limits section.
  */
-export async function openResetMenu({ dialog, text, signal, read, consume, pending, setPending }: ResetMenu) {
-  const snapshot = await read()
+export async function openResetMenu({
+  dialog,
+  text,
+  signal,
+  palette,
+  showPage,
+  initial,
+  loadInitial,
+  read,
+  consume,
+  pending,
+  setPending,
+}: ResetMenu) {
+  // Use the sidebar's current quota snapshot to show available credits without waiting on the network.
+  let snapshot = initial
+  if (!snapshot) snapshot = await loadInitial()
   if (signal.aborted) return false
   const count = snapshot?.resetCredits?.availableCount
   const previous = pending()
   const title = count === undefined ? text.usageResets : `${text.usageResets} · ${text.availableCredits}: ${count}`
-  const use = `${text.useCredit} ›`
-  const options: DialogSelectOption<string | number>[] = []
+  const rows: SettingRow[] = []
   const choices = snapshot ? eligible(snapshot, Date.now()) : []
   if (previous && (!snapshot || !canRetry(snapshot, previous))) {
     await dialog.alert({ title, message: text.resetBlocked })
     return false
   }
   if (previous) {
-    options.push({ title: text.retryReset, value: "retry", footer: use })
+    rows.push({
+      id: "retry",
+      label: () => text.retryReset,
+      detail: () => text.useCredit,
+      action: "retryReset",
+    })
   } else if (snapshot) {
     for (const [index, choice] of choices.entries()) {
-      options.push({ title: choice.title ?? `${text.resetCredit} ${index + 1}`, value: index, footer: use })
+      rows.push({
+        id: `credit-${index}`,
+        label: () => choice.title ?? `${text.resetCredit} ${index + 1}`,
+        detail: () => text.useCredit,
+        action: "redeemReset",
+      })
     }
-    if (canUseNext(snapshot)) options.push({ title: text.countOnlyCredit, value: "next", footer: use })
+    if (canUseNext(snapshot)) {
+      rows.push({
+        id: "next",
+        label: () => text.countOnlyCredit,
+        detail: () => text.useCredit,
+        action: "nextReset",
+      })
+    }
   }
-  if (!options.length) {
+  if (!rows.length) {
     const status = !snapshot
       ? text.limitsError
       : count === undefined
@@ -68,18 +104,26 @@ export async function openResetMenu({ dialog, text, signal, read, consume, pendi
         : count === 0
           ? text.noCredits
           : text.noRedeemableCredits
-    // Native select dialogs omit disabled rows, so show a readable status in an alert instead.
+    // The inline page has no disabled-row variant, so keep unavailable states in a native alert.
     await dialog.alert({ title, message: status })
     return false
   }
-  options.push({ title: text.backToLimits, value: "back" })
-  const selected = await dialog.select({ title, options })
+  rows.push({ id: "back", label: () => text.backToLimits, action: "back" })
+  const selected = await showPage({
+    title: () => title,
+    text: () => text,
+    palette,
+    rows,
+    selected: rows[0].id,
+  })
   if (signal.aborted || selected === undefined) return false
-  if (!snapshot || selected === "back") return true
+  if (!snapshot || selected.action === "back") return true
 
-  const retry = selected === "retry" ? previous : null
-  const credit = typeof selected === "number" ? choices[selected] : undefined
-  if (!retry && !credit && selected !== "next") return true
+  const retry = selected.action === "retryReset" ? previous : null
+  const creditIndex = selected.action === "redeemReset" ? Number(selected.id.slice("credit-".length)) : -1
+  const credit = Number.isInteger(creditIndex) && creditIndex >= 0 ? choices[creditIndex] : undefined
+  const useNext = selected.action === "nextReset"
+  if (!retry && !credit && !useNext) return true
   const confirmed = await dialog.confirm({
     title: text.usageResets,
     message: retry ? text.confirmRetry : `${text.confirmReset} ${text.resetScope}`,
@@ -96,7 +140,7 @@ export async function openResetMenu({ dialog, text, signal, read, consume, pendi
     (retry
       ? canRetry(current, retry)
       : current.accountId === snapshot.accountId &&
-        (credit ? eligible(current, Date.now()).some(({ id }) => id === credit.id) : canUseNext(current)))
+        (credit ? eligible(current, Date.now()).some(({ id }) => id === credit.id) : useNext && canUseNext(current)))
   if (!stillEligible || pending()?.request.idempotencyKey !== previous?.request.idempotencyKey) {
     await dialog.alert({ title: text.usageResets, message: text.resetChanged })
     return false
