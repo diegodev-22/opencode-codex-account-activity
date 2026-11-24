@@ -51,8 +51,10 @@ in place. Click `<` or `>` for the previous or next value; clicking the label or
 value. **Back to sections** returns to the section list, and `Esc` closes settings. Preferences apply immediately
 and OpenCode saves them across restarts.
 
-- **General:** Choose Spanish or English and a rose, blue, or teal accent for both the sidebar and the settings
-  menu. Backgrounds and other neutral colors follow OpenCode's theme.
+- **General:** Choose Spanish, English, or **System** for language; System follows the Windows/OpenCode locale and
+  uses Spanish when it begins with `es`, otherwise English. Choose from 19 color palettes or **System** to use the
+  active OpenCode theme's accent in both the sidebar and settings menu. Backgrounds and other neutral colors follow
+  OpenCode's theme.
 - **Codex account, Daily activity, Codex limits, and Subagents:** Show or hide each section and control
   individual items, such as lifetime tokens, day details, the weekly limit, or the subagent model.
 - **Codex limits → 5-hour usage alert:** Enable an in-app warning and set a whole-number threshold from 1% to

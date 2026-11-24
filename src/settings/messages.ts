@@ -1,4 +1,4 @@
-import type { Language } from "./preferences"
+import { resolveLanguage, type LanguagePreference } from "./preferences"
 
 // The Spanish catalog defines the keys that every supported language must supply.
 const es = {
@@ -9,6 +9,25 @@ const es = {
   rose: "Rosa",
   blue: "Azul",
   teal: "Turquesa",
+  red: "Rojo",
+  coral: "Coral",
+  orange: "Naranja",
+  amber: "Ámbar",
+  yellow: "Amarillo",
+  lime: "Lima",
+  green: "Verde",
+  emerald: "Esmeralda",
+  cyan: "Cian",
+  sky: "Azul cielo",
+  indigo: "Índigo",
+  violet: "Violeta",
+  purple: "Morado",
+  magenta: "Fucsia",
+  pink: "Rosa claro",
+  slate: "Gris azulado",
+  system: "Sistema",
+  spanish: "Español",
+  english: "Inglés",
   back: "Volver a los apartados",
   closeHint: "Esc Cerrar",
   backToLimits: "Volver a los límites",
@@ -100,6 +119,25 @@ const en: typeof es = {
   rose: "Rose",
   blue: "Blue",
   teal: "Teal",
+  red: "Red",
+  coral: "Coral",
+  orange: "Orange",
+  amber: "Amber",
+  yellow: "Yellow",
+  lime: "Lime",
+  green: "Green",
+  emerald: "Emerald",
+  cyan: "Cyan",
+  sky: "Sky blue",
+  indigo: "Indigo",
+  violet: "Violet",
+  purple: "Purple",
+  magenta: "Magenta",
+  pink: "Pink",
+  slate: "Slate",
+  system: "System",
+  spanish: "Spanish",
+  english: "English",
   back: "Back to sections",
   closeHint: "Esc Close",
   backToLimits: "Back to limits",
@@ -184,7 +222,7 @@ const en: typeof es = {
 
 export type Messages = typeof es
 
-/** Keeps plugin text independent of the host terminal language. */
-export function messages(language: Language): Messages {
-  return language === "en" ? en : es
+/** Resolves plugin text to Spanish or English, including when the system locale is selected. */
+export function messages(language: LanguagePreference): Messages {
+  return resolveLanguage(language) === "en" ? en : es
 }

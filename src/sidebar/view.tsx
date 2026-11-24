@@ -14,7 +14,7 @@ import {
 import { accentPalette, type Theme } from "../appearance"
 import type { CodexQuota, CodexUsage, QuotaWindow } from "../codex-account"
 import { messages, type Messages } from "../settings/messages"
-import type { Language, Preferences } from "../settings/preferences"
+import { resolveLanguage, type Language, type Preferences } from "../settings/preferences"
 import { styleSidebarScrollbar } from "./scrollbar"
 
 type TuiContext = ReturnType<typeof usePlugin>
@@ -613,7 +613,7 @@ export function SidebarView(
     theme: context.theme,
     accent: accentPalette(context.theme, preferences().palette),
     text: text(),
-    language: preferences().language,
+    language: resolveLanguage(preferences().language),
   }))
   const showActivity = () => preferences().account || preferences().activity
   const [width, setWidth] = createSignal(35)
@@ -697,7 +697,7 @@ export function SidebarView(
             <Show when={!loading() && updatedAt()}>
               {(time) => (
                 <text fg={context.theme.text.muted} flexShrink={0} wrapMode="none">
-                  {syncTime[preferences().language].format(time())}
+                  {syncTime[resolveLanguage(preferences().language)].format(time())}
                 </text>
               )}
             </Show>
