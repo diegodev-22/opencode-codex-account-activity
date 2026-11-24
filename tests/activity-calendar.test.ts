@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { activityHeatmap, activityYear, chartBands } from "../src/activity-calendar"
+import { activityHeatmap, activityYear, chartBands, shortDate } from "../src/activity-calendar"
 
 /** Builds a synthetic activity index with an explicit UTC reference date for reproducible tests. */
 function fixture(today = "2025-01-05T23:59:59Z") {
@@ -71,5 +71,18 @@ describe("activity calendar", () => {
         }
       }
     }
+  })
+
+  test("localizes the UTC date and axis without changing mouse hit-test positions", () => {
+    const { weeks } = activityYear(fixture(), 2025)
+    const [spanish] = chartBands(12, weeks, 3, "es")
+    const [english] = chartBands(12, weeks, 3, "en")
+    expect(spanish.axis).toContain("ene")
+    expect(english.axis).toContain("Jan")
+    expect(english.rows[0].label).toBe("Su")
+    expect(english.rows.map(({ cells }) => cells)).toEqual(spanish.rows.map(({ cells }) => cells))
+    const timestamp = Date.parse("2025-01-05T23:59:59Z")
+    expect(shortDate(timestamp, "es")).toBe("5 ene")
+    expect(shortDate(timestamp, "en")).toBe("Jan 5")
   })
 })

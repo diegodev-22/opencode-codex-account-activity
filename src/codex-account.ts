@@ -35,7 +35,17 @@ export type QuotaWindow = {
 export type CodexQuota = {
   fiveHours: QuotaWindow | null
   weekly: QuotaWindow | null
+  accountId?: string
+  resetCredits?: ResetCredits
 }
+
+/** A null credit list means Codex reported a count without itemized credits. */
+export type ResetCredits = { availableCount: number; credits: readonly ResetCredit[] | null }
+export type ResetCredit = { id: string; title: string | null; expiresAt: number | null }
+export type ResetRequest = { idempotencyKey: string; creditId?: string }
+export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed"
+
+type AccountMethod = "account/usage/read" | "account/rateLimits/read" | "account/rateLimitResetCredit/consume"
 
 const INITIALIZE_ID = 0
 const READ_ID = 1
@@ -81,13 +91,18 @@ function startCodex() {
  * @internal
  */
 export function readCodexAccount<T>(
-  method: "account/usage/read" | "account/rateLimits/read",
+  method: AccountMethod,
   decode: (result: unknown) => T,
   signal: AbortSignal,
   {
     start = startCodex,
     timeoutMs = REQUEST_TIMEOUT_MS,
-  }: { start?: () => ChildProcessByStdio<Writable, Readable, Readable | null>; timeoutMs?: number } = {},
+    params,
+  }: {
+    start?: () => ChildProcessByStdio<Writable, Readable, Readable | null>
+    timeoutMs?: number
+    params?: ResetRequest
+  } = {},
 ): Promise<T> {
   signal.throwIfAborted()
   const child = start()
@@ -144,7 +159,7 @@ export function readCodexAccount<T>(
         initialized = true
         // Complete the initialization handshake before issuing the account request.
         send({ method: "initialized", params: {} })
-        send({ method, id: READ_ID })
+        send({ method, id: READ_ID, ...(params ? { params } : {}) })
         return
       }
 
@@ -185,6 +200,20 @@ export async function readUsage(signal: AbortSignal): Promise<CodexUsage> {
 /** Reads the Codex rate-limit snapshot without querying account activity. */
 export async function readQuota(signal: AbortSignal): Promise<CodexQuota> {
   return readCodexAccount("account/rateLimits/read", decodeQuota, signal)
+}
+
+/** Redeems one earned reset through the documented Codex app-server method. */
+export async function consumeReset(request: ResetRequest, signal: AbortSignal): Promise<ResetOutcome> {
+  return readCodexAccount("account/rateLimitResetCredit/consume", decodeResetOutcome, signal, { params: request })
+}
+
+/** Rejects unrecognized replies so they cannot be reported as completed redemptions. */
+export function decodeResetOutcome(value: unknown): ResetOutcome {
+  const { outcome } = asRecord(value)
+  if (outcome === "reset" || outcome === "nothingToReset" || outcome === "noCredit" || outcome === "alreadyRedeemed") {
+    return outcome
+  }
+  throw new Error("Codex returned an unsupported reset response")
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -260,5 +289,44 @@ export function decodeQuota(value: unknown): CodexQuota {
   return {
     fiveHours: windows.find((entry) => entry?.minutes === FIVE_HOUR_WINDOW_MINUTES)?.window ?? null,
     weekly: windows.find((entry) => entry?.minutes === WEEKLY_WINDOW_MINUTES)?.window ?? null,
+    ...(typeof result.accountId === "string" && result.accountId.trim() ? { accountId: result.accountId } : {}),
+    ...readResetCredits(result.rateLimitResetCredits),
   }
+}
+
+/** Exposes only supported, available credits while retaining the authoritative count. */
+function readResetCredits(value: unknown): { resetCredits?: ResetCredits } {
+  const { availableCount, credits } = asRecord(value)
+  if (typeof availableCount !== "number" || !Number.isSafeInteger(availableCount) || availableCount < 0) return {}
+  // An invalid detail payload is not equivalent to Codex explicitly returning a count-only response.
+  const seen = new Set<string>()
+  const rows = Array.isArray(credits)
+    ? credits.flatMap((row): ResetCredit[] => {
+        const { id, resetType, status, expiresAt, title } = asRecord(row)
+        if (typeof id !== "string" || !id.trim() || seen.has(id) || status !== "available") return []
+        if (resetType !== "codexRateLimits") return []
+        if (expiresAt !== null && (!finiteNumber(expiresAt) || expiresAt <= 0 || !Number.isFinite(expiresAt * 1000))) {
+          return []
+        }
+        seen.add(id)
+        // Strip terminal control characters before rendering backend-provided titles as plain text.
+        const label =
+          typeof title === "string"
+            ? title
+                .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim()
+            : ""
+        return [
+          {
+            id,
+            expiresAt: expiresAt === null ? null : expiresAt * 1000,
+            title: label.slice(0, 100) || null,
+          },
+        ]
+      })
+    : credits === null
+      ? null
+      : []
+  return { resetCredits: { availableCount, credits: rows } }
 }
