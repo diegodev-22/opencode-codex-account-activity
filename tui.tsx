@@ -3,6 +3,7 @@ import { createMemo, createSignal } from "solid-js"
 import { activityHeatmap, DAY_MS } from "./src/activity-calendar"
 import { consumeReset, readQuota, readUsage, type CodexQuota, type CodexUsage } from "./src/codex-account"
 import { quotaAlert, type QuotaAlertState } from "./src/quota-alert"
+import { showInlinePage } from "./src/settings/inline-page"
 import { openSettings } from "./src/settings/menu"
 import { messages } from "./src/settings/messages"
 import { DEFAULT_PREFERENCES, readPreferences } from "./src/settings/preferences"
@@ -195,6 +196,7 @@ export default Plugin.define({
                   }
                 },
                 abort.signal,
+                (page) => showInlinePage(context.ui.dialog, page),
                 (labels) =>
                   openResetMenu({
                     dialog: context.ui.dialog,
