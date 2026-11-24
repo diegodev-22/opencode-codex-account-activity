@@ -7,6 +7,7 @@ import { openSettings } from "../src/settings-menu"
 async function navigate(...choices: (string | undefined)[]) {
   const settings = { ...DEFAULT_PREFERENCES }
   const pages: DialogSelectOptions<unknown>[] = []
+  const warnings: string[] = []
   const dialog = {
     async select<Value>(options: DialogSelectOptions<Value>) {
       pages.push(options as DialogSelectOptions<unknown>)
@@ -16,14 +17,20 @@ async function navigate(...choices: (string | undefined)[]) {
       if (!option || option.disabled) throw new Error(`Unavailable dialog option: ${choice}`)
       return option.value
     },
-  } satisfies Pick<Dialog, "select">
+    async prompt() {
+      return choices.shift()
+    },
+    async alert({ message }: { message: string }) {
+      warnings.push(message)
+    },
+  } satisfies Pick<Dialog, "select" | "prompt" | "alert">
   await openSettings(
     dialog,
     () => settings,
     async (mutate) => mutate(settings),
     new AbortController().signal,
   )
-  return { settings, pages }
+  return { settings, pages, warnings }
 }
 
 describe("Codex activity settings", () => {
@@ -54,5 +61,17 @@ describe("Codex activity settings", () => {
     const { pages, settings } = await navigate("general", "palette", undefined)
     expect(pages).toHaveLength(3)
     expect(settings).toEqual(DEFAULT_PREFERENCES)
+  })
+
+  test("enables alerts and stores a valid threshold", async () => {
+    const { settings } = await navigate("limits", "quotaAlerts", "alertThreshold", "95", undefined)
+    expect(settings.quotaAlerts).toBe(true)
+    expect(settings.alertThreshold).toBe(95)
+  })
+
+  test("rejects a threshold outside the supported percentages", async () => {
+    const { settings, warnings } = await navigate("limits", "alertThreshold", "101")
+    expect(settings.alertThreshold).toBe(80)
+    expect(warnings).toHaveLength(1)
   })
 })

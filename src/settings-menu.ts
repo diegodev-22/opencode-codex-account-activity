@@ -1,12 +1,12 @@
 import type { Dialog, DialogSelectOption } from "@opencode/plugin/tui/context"
 import { messages } from "./messages"
-import { VISIBILITY_GROUPS, type Preferences, type Section, type Visibility } from "./preferences"
+import { VISIBILITY_GROUPS, validThreshold, type Preferences, type Section, type Visibility } from "./preferences"
 
 type Update = (mutation: (draft: Preferences) => void) => Promise<void>
 
 /** Opens native, searchable dialogs. Escape dismisses settings from any section. */
 export async function openSettings(
-  dialog: Pick<Dialog, "select">,
+  dialog: Pick<Dialog, "select" | "prompt" | "alert">,
   preferences: () => Preferences,
   update: Update,
   signal: AbortSignal,
@@ -43,6 +43,9 @@ export async function openSettings(
             value: key,
             footer: settings[key] ? text.on : text.off,
           }))
+    if (section === "limits") {
+      options.push({ title: text.alertThreshold, value: "alertThreshold", footer: `${settings.alertThreshold}%` })
+    }
     options.push({ title: text.back, value: "back" })
 
     selected = await dialog.select({ title: text[section], current: selected, options })
@@ -70,9 +73,22 @@ export async function openSettings(
       })
       if (signal.aborted || palette === undefined) return
       await update((draft) => (draft.palette = palette))
+    } else if (selected === "alertThreshold") {
+      const input = await dialog.prompt({
+        title: text.alertThreshold,
+        description: text.thresholdHint,
+        value: String(settings.alertThreshold),
+      })
+      if (signal.aborted || input === undefined) return
+      const threshold = /^\d{1,3}$/.test(input.trim()) ? Number(input) : NaN
+      if (!validThreshold(threshold)) {
+        await dialog.alert({ title: text.alertThreshold, message: text.invalidThreshold })
+        return
+      }
+      await update((draft) => (draft.alertThreshold = threshold))
     } else {
       const key = selected as Visibility
-      await update((draft) => (draft[key] = !settings[key]))
+      await update((draft) => (draft[key] = !(draft[key] ?? settings[key])))
     }
   }
 }

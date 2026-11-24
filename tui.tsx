@@ -15,6 +15,7 @@ import {
 import { readQuota, readUsage, type CodexQuota, type CodexUsage, type QuotaWindow } from "./src/codex-account"
 import { messages, type Messages } from "./src/messages"
 import { DEFAULT_PREFERENCES, readPreferences, type Language, type Palette, type Preferences } from "./src/preferences"
+import { quotaAlert, type QuotaAlertState } from "./src/quota-alert"
 import { openSettings } from "./src/settings-menu"
 import { styleSidebarScrollbar } from "./src/sidebar-scrollbar"
 
@@ -630,6 +631,9 @@ export default Plugin.define({
   setup(context) {
     const abort = new AbortController()
     const [stored, updatePreferences] = context.storage.store("preferences", { initial: DEFAULT_PREFERENCES })
+    const [alertState, updateAlertState] = context.storage.memory<QuotaAlertState>("five-hour-alert", {
+      initial: { resetAt: null, notified: false },
+    })
     const preferences = createMemo(() => readPreferences(stored))
     const text = () => messages(preferences().language)
     const [usage, setUsage] = createSignal<CodexUsage | null>(null)
@@ -687,6 +691,16 @@ export default Plugin.define({
           if (abort.signal.aborted) return
           setQuota(result)
           setQuotaError(false)
+          if (preferences().quotaAlerts) {
+            const alert = quotaAlert(alertState, result.fiveHours, preferences().alertThreshold, Date.now())
+            updateAlertState((draft) => {
+              Object.assign(draft, alert.state)
+            })
+            if (alert.notify && result.fiveHours) {
+              const percent = result.fiveHours.used.toLocaleString(preferences().language, { maximumFractionDigits: 2 })
+              context.ui.toast.show({ message: `${text().quotaWarning} ${percent}%.`, variant: "warning" })
+            }
+          }
         })
         .catch(() => {
           if (!abort.signal.aborted) setQuotaError(true)

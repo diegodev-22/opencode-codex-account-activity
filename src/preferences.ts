@@ -15,6 +15,8 @@ export const DEFAULT_PREFERENCES = {
   fiveHours: true,
   weekly: true,
   countdown: true,
+  quotaAlerts: false,
+  alertThreshold: 80,
   subagents: true,
   activeCount: true,
   agentStatus: true,
@@ -42,7 +44,7 @@ export const VISIBILITY_GROUPS = {
     "syncStatus",
   ],
   activity: ["activity", "yearNavigation", "dayDetails"],
-  limits: ["limits", "fiveHours", "weekly", "countdown"],
+  limits: ["limits", "fiveHours", "weekly", "countdown", "quotaAlerts"],
   subagents: ["subagents", "activeCount", "agentStatus", "agentModel", "agentEffort", "agentTask"],
 } as const satisfies Record<string, readonly Visibility[]>
 
@@ -59,5 +61,11 @@ export function readPreferences(stored: Partial<Preferences>): Preferences {
   }
   if (stored.language === "en") preferences.language = "en"
   if (stored.palette === "blue" || stored.palette === "teal") preferences.palette = stored.palette
+  if (validThreshold(stored.alertThreshold)) preferences.alertThreshold = stored.alertThreshold
   return preferences
+}
+
+/** Accepts percentages that the alert can represent without rounding a user preference. */
+export function validThreshold(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100
 }
