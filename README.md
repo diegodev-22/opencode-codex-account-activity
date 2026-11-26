@@ -121,11 +121,11 @@ npm pack --dry-run
 ```
 
 GitHub Actions runs these checks on Windows, Ubuntu, and macOS without a signed-in Codex account.
-On Ubuntu and macOS, CI also launches OpenCode **2.4.1** in an isolated terminal and checks that the sidebar renders
+On Ubuntu and macOS, CI also launches OpenCode **2.4.2** in an isolated terminal and checks that the sidebar renders
 the calendar and both quota windows using synthetic Codex app-server responses. This smoke test does not exercise
 live account requests or establish full interactive compatibility.
 
-To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.4.1** already installed:
+To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.4.2** already installed:
 
 ```sh
 python3 tests/smoke/opencode_sidebar.py "$(command -v opencode)"
