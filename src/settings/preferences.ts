@@ -43,6 +43,8 @@ export const DEFAULT_PREFERENCES = {
   countdown: true,
   quotaAlerts: false,
   alertThreshold: 80,
+  weeklyQuotaAlerts: false,
+  weeklyAlertThreshold: 80,
   subagents: true,
   activeCount: true,
   agentStatus: true,
@@ -71,7 +73,7 @@ export const VISIBILITY_GROUPS = {
     "syncStatus",
   ],
   activity: ["activity", "yearNavigation", "dayDetails"],
-  limits: ["limits", "fiveHours", "weekly", "countdown", "quotaAlerts"],
+  limits: ["limits", "fiveHours", "weekly", "countdown", "quotaAlerts", "weeklyQuotaAlerts"],
   subagents: ["subagents", "activeCount", "agentStatus", "agentModel", "agentEffort", "agentTask"],
 } as const satisfies Record<string, readonly Visibility[]>
 
@@ -91,6 +93,7 @@ export function readPreferences(stored: Partial<Preferences>): Preferences {
     preferences.palette = stored.palette as Palette
   }
   if (validThreshold(stored.alertThreshold)) preferences.alertThreshold = stored.alertThreshold
+  if (validThreshold(stored.weeklyAlertThreshold)) preferences.weeklyAlertThreshold = stored.weeklyAlertThreshold
   return preferences
 }
 

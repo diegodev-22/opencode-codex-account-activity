@@ -24,7 +24,10 @@ export default Plugin.define({
   setup(context) {
     const abort = new AbortController()
     const [stored, updatePreferences] = context.storage.store("preferences", { initial: DEFAULT_PREFERENCES })
-    const [alertState, updateAlertState] = context.storage.memory<QuotaAlertState>("five-hour-alert", {
+    const [fiveHourAlertState, updateFiveHourAlertState] = context.storage.memory<QuotaAlertState>("five-hour-alert", {
+      initial: { resetAt: null, notified: false },
+    })
+    const [weeklyAlertState, updateWeeklyAlertState] = context.storage.memory<QuotaAlertState>("weekly-alert", {
       initial: { resetAt: null, notified: false },
     })
     const [resetState, updateResetState] = context.storage.memory<{ pending: ResetAttempt | null }>("reset-attempt", {
@@ -88,13 +91,23 @@ export default Plugin.define({
           setQuota(result)
           setQuotaError(false)
           if (preferences().quotaAlerts) {
-            const alert = quotaAlert(alertState, result.fiveHours, preferences().alertThreshold, Date.now())
-            updateAlertState((draft) => {
+            const alert = quotaAlert(fiveHourAlertState, result.fiveHours, preferences().alertThreshold, Date.now())
+            updateFiveHourAlertState((draft) => {
               Object.assign(draft, alert.state)
             })
             if (alert.notify && result.fiveHours) {
               const percent = result.fiveHours.used.toLocaleString(preferences().language, { maximumFractionDigits: 2 })
               context.ui.toast.show({ message: `${text().quotaWarning} ${percent}%.`, variant: "warning" })
+            }
+          }
+          if (preferences().weeklyQuotaAlerts) {
+            const alert = quotaAlert(weeklyAlertState, result.weekly, preferences().weeklyAlertThreshold, Date.now())
+            updateWeeklyAlertState((draft) => {
+              Object.assign(draft, alert.state)
+            })
+            if (alert.notify && result.weekly) {
+              const percent = result.weekly.used.toLocaleString(preferences().language, { maximumFractionDigits: 2 })
+              context.ui.toast.show({ message: `${text().weeklyQuotaWarning} ${percent}%.`, variant: "warning" })
             }
           }
           return result

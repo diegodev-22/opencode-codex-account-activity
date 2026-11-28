@@ -137,7 +137,7 @@ describe("Codex activity settings", () => {
   test("cycles language through Spanish, English, and the system locale", async () => {
     const { settings } = await navigate("general", async (page) => {
       expect(await step(page, "language", 1)).toBe("English")
-      expect(await step(page, "language", 1)).toBe("System")
+      expect(await step(page, "language", 1)).toBe(messages("system").system)
       expect(await step(page, "language", 1)).toBe("Español")
       return undefined
     })
@@ -154,10 +154,28 @@ describe("Codex activity settings", () => {
     const { settings } = await navigate("limits", async (page) => {
       expect(await step(page, "quotaAlerts", 1)).toBe("Activado")
       expect(await step(page, "alertThreshold", 1)).toBe("81%")
+      expect(await step(page, "weeklyQuotaAlerts", 1)).toBe("Activado")
+      expect(await step(page, "weeklyAlertThreshold", -1)).toBe("79%")
       return undefined
     })
     expect(settings.quotaAlerts).toBe(true)
     expect(settings.alertThreshold).toBe(81)
+    expect(settings.weeklyQuotaAlerts).toBe(true)
+    expect(settings.weeklyAlertThreshold).toBe(79)
+  })
+
+  test("places each quota alert immediately before its threshold", async () => {
+    await navigate("limits", async (page) => {
+      const ids = page.rows.map(({ id }) => id)
+      const fiveHourAlert = ids.indexOf("quotaAlerts")
+      expect(ids.slice(fiveHourAlert, fiveHourAlert + 4)).toEqual([
+        "quotaAlerts",
+        "alertThreshold",
+        "weeklyQuotaAlerts",
+        "weeklyAlertThreshold",
+      ])
+      return undefined
+    })
   })
 
   test.each([
@@ -173,6 +191,21 @@ describe("Codex activity settings", () => {
       { ...DEFAULT_PREFERENCES, alertThreshold: threshold },
     )
     expect(settings.alertThreshold).toBe(threshold)
+  })
+
+  test.each([
+    [1, -1],
+    [100, 1],
+  ] as const)("clamps the weekly threshold at %i%%", async (threshold, direction) => {
+    const { settings } = await navigate(
+      "limits",
+      async (page) => {
+        expect(await step(page, "weeklyAlertThreshold", direction)).toBe(`${threshold}%`)
+        return undefined
+      },
+      { ...DEFAULT_PREFERENCES, weeklyAlertThreshold: threshold },
+    )
+    expect(settings.weeklyAlertThreshold).toBe(threshold)
   })
 
   test("keeps reset credits separate from arrow-controlled preferences", async () => {
