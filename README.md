@@ -87,8 +87,9 @@ and OpenCode saves them across restarts.
   OpenCode's theme.
 - **Codex account, Daily activity, Codex limits, and Subagents:** Show or hide each section and control
   individual items, such as lifetime tokens, day details, the weekly limit, or the subagent model.
-- **Codex limits → 5-hour usage alert:** Enable an in-app warning and set a whole-number threshold from 1% to
-  100% (80% by default). The plugin checks fresh quota data and warns once per reported window in the running TUI.
+- **Codex limits → 5-hour and weekly usage alerts:** Enable either in-app warning independently and set a separate
+  whole-number threshold from 1% to 100% for each (80% by default). The plugin checks fresh quota data and warns once
+  per reported window in the running TUI.
 - **Codex limits → Usage limit resets:** See the count reported by Codex and select an eligible credit to use
   after confirming. The protocol does not reliably distinguish 5-hour and full resets; Codex decides which
   windows are eligible. An unavailable response is not a zero balance. If a redemption result is uncertain,
