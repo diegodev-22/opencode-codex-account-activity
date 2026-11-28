@@ -164,6 +164,20 @@ describe("Codex activity settings", () => {
     expect(settings.weeklyAlertThreshold).toBe(79)
   })
 
+  test("places each quota alert immediately before its threshold", async () => {
+    await navigate("limits", async (page) => {
+      const ids = page.rows.map(({ id }) => id)
+      const fiveHourAlert = ids.indexOf("quotaAlerts")
+      expect(ids.slice(fiveHourAlert, fiveHourAlert + 4)).toEqual([
+        "quotaAlerts",
+        "alertThreshold",
+        "weeklyQuotaAlerts",
+        "weeklyAlertThreshold",
+      ])
+      return undefined
+    })
+  })
+
   test.each([
     [1, -1],
     [100, 1],

@@ -70,36 +70,39 @@ export async function openSettings(
                 }),
             },
           ]
-        : VISIBILITY_GROUPS[page].map((key) => ({
-            id: key,
-            label: () => (key === page ? text().section : text()[key]),
-            value: () => (preferences()[key] ? text().on : text().off),
-            step: () =>
-              update((draft) => {
-                draft[key] = !(draft[key] ?? preferences()[key])
-              }),
-          }))
+        : VISIBILITY_GROUPS[page].flatMap((key): SettingRow[] => {
+            const row: SettingRow = {
+              id: key,
+              label: () => (key === page ? text().section : text()[key]),
+              value: () => (preferences()[key] ? text().on : text().off),
+              step: () =>
+                update((draft) => {
+                  draft[key] = !(draft[key] ?? preferences()[key])
+                }),
+            }
+            if (page !== "limits") return [row]
+
+            const threshold =
+              key === "quotaAlerts"
+                ? "alertThreshold"
+                : key === "weeklyQuotaAlerts"
+                  ? "weeklyAlertThreshold"
+                  : undefined
+            if (!threshold) return [row]
+            return [
+              row,
+              {
+                id: threshold,
+                label: () => text()[threshold],
+                value: () => `${preferences()[threshold]}%`,
+                step: (direction) =>
+                  update((draft) => {
+                    draft[threshold] = Math.max(1, Math.min(100, preferences()[threshold] + direction))
+                  }),
+              },
+            ]
+          })
     if (page === "limits") {
-      rows.push({
-        id: "alertThreshold",
-        label: () => text().alertThreshold,
-        value: () => `${preferences().alertThreshold}%`,
-        step: (direction) =>
-          update((draft) => {
-            // Clamp numeric edits so continuing past 100% cannot accidentally arm a 1% alert.
-            draft.alertThreshold = Math.max(1, Math.min(100, preferences().alertThreshold + direction))
-          }),
-      })
-      rows.push({
-        id: "weeklyAlertThreshold",
-        label: () => text().weeklyAlertThreshold,
-        value: () => `${preferences().weeklyAlertThreshold}%`,
-        step: (direction) =>
-          update((draft) => {
-            // Keep each window's threshold independent while preventing values outside the supported range.
-            draft.weeklyAlertThreshold = Math.max(1, Math.min(100, preferences().weeklyAlertThreshold + direction))
-          }),
-      })
       if (openResets) rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
     }
     rows.push({ id: "back", label: () => text().back, action: "back" })
