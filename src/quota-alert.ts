@@ -3,7 +3,7 @@ import type { QuotaWindow } from "./codex-account"
 export type QuotaAlertState = { resetAt: number | null; notified: boolean }
 
 /**
- * Evaluates only a fresh five-hour snapshot. A known reset time identifies the window;
+ * Evaluates one fresh quota-window snapshot. A known reset time identifies the window;
  * without one, a fresh drop below the threshold is the only evidence that rearms the alert.
  */
 export function quotaAlert(

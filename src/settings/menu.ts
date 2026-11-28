@@ -90,6 +90,16 @@ export async function openSettings(
             draft.alertThreshold = Math.max(1, Math.min(100, preferences().alertThreshold + direction))
           }),
       })
+      rows.push({
+        id: "weeklyAlertThreshold",
+        label: () => text().weeklyAlertThreshold,
+        value: () => `${preferences().weeklyAlertThreshold}%`,
+        step: (direction) =>
+          update((draft) => {
+            // Keep each window's threshold independent while preventing values outside the supported range.
+            draft.weeklyAlertThreshold = Math.max(1, Math.min(100, preferences().weeklyAlertThreshold + direction))
+          }),
+      })
       if (openResets) rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
     }
     rows.push({ id: "back", label: () => text().back, action: "back" })
