@@ -69,6 +69,8 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   const context = usePlugin()
   const dimensions = useTerminalDimensions()
   const rows = props.page.rows
+  const lastRow = rows.at(-1)
+  const hasBackRow = rows.length > 1 && lastRow && "action" in lastRow && lastRow.action === "back"
   const [active, setActive] = createSignal(
     Math.max(
       0,
@@ -80,8 +82,10 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   const verticalInset = () => (dimensions().height >= 18 ? 1 : 0)
   // Reserve room for the host frame, heading, and footer before allocating space to the list.
   const rowBudget = () => Math.max(1, dimensions().height - 10 - 3 * verticalInset())
-  const rowGap = () => (rowBudget() >= rows.length * 2 - 1 ? 1 : 0)
-  const rowCount = () => Math.floor((rowBudget() + rowGap()) / (1 + rowGap()))
+  const backGap = () => (hasBackRow && rowBudget() >= 3 ? 1 : 0)
+  const rowGap = () => (rowBudget() >= rows.length * 2 - 1 + backGap() ? 1 : 0)
+  // Account for the extra space so the back row remains reachable in short terminals.
+  const rowCount = () => Math.floor((rowBudget() + rowGap() - backGap()) / (1 + rowGap()))
   // Shift the visible slice only far enough to include the active row, within the available rows.
   const start = () => Math.max(0, Math.min(active() - rowCount() + 1, rows.length - rowCount()))
   const visible = () => rows.slice(start(), start() + rowCount())
@@ -175,6 +179,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
             return (
               <box
                 flexDirection="row"
+                marginTop={offset() > 0 && row === lastRow ? backGap() : 0}
                 backgroundColor={selected() ? theme().background.raised.base : undefined}
                 onMouseUp={(event) => {
                   if (event.button !== 0) return
