@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { messages } from "../src/settings/messages"
 import type { Direction, InlinePage, PageSelection, SettingsSection } from "../src/settings/inline-page"
+import { messages } from "../src/settings/messages"
 import { openSettings } from "../src/settings/menu"
 import {
   DEFAULT_PREFERENCES,
@@ -10,7 +10,13 @@ import {
   VISIBILITY_GROUPS,
 } from "../src/settings/preferences"
 
-/** Exercises the section model without remounting it or starting a terminal renderer. */
+/**
+ * Drives the settings workflow without a terminal renderer.
+ *
+ * @remarks
+ * Opens the target section once, then passes section and submenu pages to the
+ * test. Returning to the index exposes its restored selection without reopening it.
+ */
 async function navigate(
   section: SettingsSection,
   interact: (page: InlinePage) => Promise<PageSelection | undefined>,

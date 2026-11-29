@@ -20,12 +20,16 @@ def read_message(method):
 
 
 def respond(request, result):
-    """Send a JSON response with the request ID and flush standard output."""
+    """Reply on stdout and flush so the client can proceed before process exit."""
     print(json.dumps({"id": request["id"], "result": result}), flush=True)
 
 
 def main():
-    """Complete the handshake and respond to one account request."""
+    """Complete the handshake, then answer one usage or rate-limit read.
+
+    Each fixture invocation serves a single operation, just as the plugin
+    uses a separate app-server process for each account request.
+    """
     if sys.argv[1:] != ["app-server"]:
         raise SystemExit("This fixture only supports codex app-server")
 

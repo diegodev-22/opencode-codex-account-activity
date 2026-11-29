@@ -12,7 +12,8 @@ type FixtureChild = ChildProcessByStdio<Writable, Readable, Readable>
  * Runs an assertion against a real child process that implements the synthetic protocol.
  *
  * @remarks
- * Clean up after failed assertions without masking whether the transport terminated its child.
+ * The callback can assert that the transport terminated its own child. The
+ * fallback disposal runs afterward so a failed assertion cannot leave a process behind.
  */
 async function withServer(scenario: string, verify: (server: ReturnType<typeof createServer>) => Promise<void>) {
   const server = createServer(scenario)
@@ -34,6 +35,7 @@ function createServer(scenario: string) {
     const processHandle = spawn(process.execPath, [fixture, scenario], { stdio: ["pipe", "pipe", "pipe"] })
     child = processHandle
     closed = new Promise((resolve) => processHandle.once("close", resolve))
+    // Synchronize with the fixture without putting its acknowledgment on the protocol stream.
     const diagnostics = createInterface({ input: processHandle.stderr })
     diagnostics.on("line", (line) => {
       if (line === "account request received") markReadStarted()

@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 TIMEOUT_SECONDS = 90
+# Keep recent redraws for diagnostics without storing the full stream.
 TERMINAL_TAIL_BYTES = 128 * 1024
 SERVER_ADDRESS = re.compile(rb"server listening on (http://127\.0\.0\.1:\d+)\r?\n")
 TERMINAL_SEQUENCES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
@@ -102,7 +103,11 @@ def wait_for_server(pipe):
 
 
 def create_session(address, project, password):
-    """Return the ID of a new empty session without invoking a model."""
+    """Create an empty session in the disposable project and return its ID.
+
+    Authenticate to the private loopback server with the temporary password.
+    Creating a session directly keeps the UI test independent of providers.
+    """
     auth = base64.b64encode(f"opencode:{password}".encode()).decode("ascii")
     server = urlsplit(address)
     # Bypass runner proxy settings when connecting to loopback.
@@ -156,7 +161,11 @@ def wait_for_sidebar(terminal):
 
 
 def run_tui(binary, project, env, address, session_id):
-    """Open the empty session in a PTY and verify its sidebar content."""
+    """Verify sidebar rendering in a terminal attached to the test server.
+
+    A pseudoterminal supplies the dimensions OpenCode needs to show the
+    sidebar. Reap the child when the check succeeds or fails.
+    """
     command = [str(binary), "--server", address, "--session", session_id]
     pid, terminal = pty.fork()
     if pid == 0:

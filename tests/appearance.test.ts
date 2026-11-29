@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { accentPalette, type Theme } from "../src/appearance"
 import { PALETTE_NAMES } from "../src/settings/preferences"
 
-/** Supplies the theme colors used by accent selection without mounting the TUI. */
+/**
+ * Supplies only the theme tokens that accent selection is expected to use.
+ *
+ * @remarks
+ * The focus and accent colors can differ, which makes using the wrong host token observable.
+ */
 function createTheme(options: {
   text: { r: number; g: number; b: number }
   background: { r: number; g: number; b: number }
@@ -45,6 +50,7 @@ describe("activity appearance", () => {
     expect(accentPalette(theme, "teal").accent).toBe("#65d8c7")
     expect(PALETTE_NAMES).toHaveLength(20)
 
+    // The chart indexes four nonempty intensity levels regardless of the selected palette.
     for (const palette of PALETTE_NAMES) {
       const appearance = accentPalette(theme, palette)
       expect(appearance.accent).toMatch(/^#[0-9a-f]{6}$/)
