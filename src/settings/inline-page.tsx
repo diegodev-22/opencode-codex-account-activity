@@ -2,13 +2,14 @@ import { usePlugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createSignal } from "solid-js"
 import { accentPalette } from "../appearance"
+import type { SubagentCleanupMode } from "../sidebar/subagents"
 import type { Messages } from "./messages"
 import type { Palette, Section } from "./preferences"
 
 export type Direction = -1 | 1
 export type SettingsSection = "general" | Section
-export type SectionAction = SettingsSection | "back" | "usageResets"
-export type InlineAction = SectionAction | "redeemReset" | "retryReset" | "nextReset"
+export type SectionAction = SettingsSection | "back" | "usageResets" | "clearSubagents"
+export type InlineAction = SectionAction | SubagentCleanupMode | "redeemReset" | "retryReset" | "nextReset"
 export type SettingRow = { id: string; label: () => string } & (
   | { value: () => string; step: (direction: Direction) => Promise<void> }
   | { action: InlineAction; detail?: () => string }

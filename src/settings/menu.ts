@@ -1,3 +1,4 @@
+import { SUBAGENT_CLEANUP_MODES, type SubagentCleanupMode } from "../sidebar/subagents"
 import type { Direction, InlineAction, InlinePage, PageSelection, SettingsSection, SettingRow } from "./inline-page"
 import { messages, type Messages } from "./messages"
 import { PALETTE_NAMES, VISIBILITY_GROUPS, type Preferences } from "./preferences"
@@ -14,13 +15,16 @@ function cycle<T>(values: readonly T[], current: T, direction: Direction) {
   return values[(values.indexOf(current) + values.length + direction) % values.length]
 }
 
-/** Shares one presentation across the index and each section while keeping credit redemption separate. */
+/** Shares one presentation across the index, sections, and their actions. */
 export async function openSettings(
   preferences: () => Preferences,
   update: Update,
   signal: AbortSignal,
   showPage: (page: InlinePage) => Promise<PageSelection | undefined>,
-  openResets?: (text: Messages) => Promise<boolean>,
+  actions: {
+    openResets?: (text: Messages) => Promise<boolean>
+    clearSubagents?: (mode: SubagentCleanupMode) => Promise<void>
+  } = {},
 ) {
   let section: SettingsSection | undefined
   let previous: SettingsSection | undefined
@@ -102,8 +106,11 @@ export async function openSettings(
               },
             ]
           })
-    if (page === "limits") {
-      if (openResets) rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
+    if (page === "limits" && actions.openResets) {
+      rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
+    }
+    if (page === "subagents" && actions.clearSubagents) {
+      rows.push({ id: "clearSubagents", label: () => text().clearSubagents, action: "clearSubagents" })
     }
     rows.push({ id: "back", label: () => text().back, action: "back" })
 
@@ -114,7 +121,19 @@ export async function openSettings(
       previous = section
       section = undefined
     } else if (result.action === "usageResets") {
-      if (!openResets || !(await openResets(text()))) return
+      if (!actions.openResets || !(await actions.openResets(text()))) return
+    } else if (result.action === "clearSubagents" && actions.clearSubagents) {
+      const choice = await showPage({
+        ...appearance,
+        section: () => text().clearSubagents,
+        rows: [
+          ...SUBAGENT_CLEANUP_MODES.map((mode) => ({ id: mode, label: () => text()[mode], action: mode })),
+          { id: "back", label: () => text().backToSubagents, action: "back" },
+        ],
+      })
+      if (signal.aborted || choice === undefined) return
+      const mode = SUBAGENT_CLEANUP_MODES.find((mode) => mode === choice.action)
+      if (mode) await actions.clearSubagents(mode)
     }
   }
 }

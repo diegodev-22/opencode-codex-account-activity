@@ -15,7 +15,7 @@ async function navigate(
   section: SettingsSection,
   interact: (page: InlinePage) => Promise<PageSelection | undefined>,
   initial = DEFAULT_PREFERENCES,
-  openResets?: Parameters<typeof openSettings>[4],
+  actions?: Parameters<typeof openSettings>[4],
 ) {
   const settings = { ...initial }
   const indexPages: InlinePage[] = []
@@ -28,7 +28,7 @@ async function navigate(
       indexPages.push(page)
       if (indexPages.length === 1) return { id: section, action: section }
     },
-    openResets,
+    actions,
   )
   return { settings, pages: indexPages }
 }
@@ -219,11 +219,58 @@ describe("Codex activity settings", () => {
         return { action: "usageResets", id: "usageResets" }
       },
       DEFAULT_PREFERENCES,
-      async () => {
-        opened = true
-        return false
+      {
+        openResets: async () => {
+          opened = true
+          return false
+        },
       },
     )
     expect(opened).toBe(true)
+  })
+
+  test("opens subagent cleanup choices and returns to the selected settings row", async () => {
+    const applied: string[] = []
+    let opened = false
+    await navigate(
+      "subagents",
+      async (page) => {
+        if (page.section?.() === "Limpiar lista") {
+          expect(page.rows.map(({ label }) => label())).toEqual([
+            "Solo completados",
+            "Solo en espera",
+            "Todos los inactivos",
+            "Volver a subagentes",
+          ])
+          return { id: "clearWaiting", action: "clearWaiting" }
+        }
+        if (opened) {
+          expect(page.selected).toBe("clearSubagents")
+          return undefined
+        }
+        expect(page.rows.find(({ id }) => id === "clearSubagents")).toMatchObject({ action: "clearSubagents" })
+        opened = true
+        return { id: "clearSubagents", action: "clearSubagents" }
+      },
+      DEFAULT_PREFERENCES,
+      { clearSubagents: async (mode) => void applied.push(mode) },
+    )
+    expect(applied).toEqual(["clearWaiting"])
+  })
+
+  test("does not clear subagents when the cleanup menu is dismissed", async () => {
+    let applied = false
+    await navigate(
+      "subagents",
+      async (page) =>
+        page.section?.() === "Subagentes" ? { id: "clearSubagents", action: "clearSubagents" } : undefined,
+      DEFAULT_PREFERENCES,
+      {
+        clearSubagents: async () => {
+          applied = true
+        },
+      },
+    )
+    expect(applied).toBe(false)
   })
 })
