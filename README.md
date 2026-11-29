@@ -88,6 +88,10 @@ and OpenCode saves them across restarts.
   OpenCode's theme.
 - **Codex account, Daily activity, Codex limits, and Subagents:** Show or hide each section and control
   individual items, such as lifetime tokens, day details, the weekly limit, or the subagent model.
+- **Subagents → Clear list:** In an open session, clear completed subagents, waiting subagents, or all inactive
+  subagents (including failed or interrupted runs) from that session's sidebar. Running subagents stay visible.
+  Clearing the list preserves the underlying OpenCode sessions, persists across restarts, and lets a subagent
+  reappear when it runs again.
 - **Codex limits → 5-hour and weekly usage alerts:** Enable either in-app warning independently and set a separate
   whole-number threshold from 1% to 100% for each (80% by default). The plugin checks fresh quota data and warns once
   per reported window in the running TUI.
@@ -104,7 +108,8 @@ and OpenCode saves them across restarts.
   files, request OAuth tokens, or start model turns. Codex handles authentication and network requests. Account
   snapshots and redemption attempts stay in memory; only preferences are persisted.
 - The subagent panel reads the connected OpenCode server's session data through the documented TUI plugin context.
-  Copying the plugin does not migrate that server's sessions.
+  To keep cleared rows hidden, the plugin saves their session IDs and timestamps. Copying the plugin does not
+  migrate the server's sessions.
 - Some metrics can be missing. Missing values are not treated as measured zeros. One failed account request does
   not prevent the other section from updating, and a failed refresh leaves the last successful snapshot in place.
 - The scrollbar uses an optional OpenTUI compatibility adapter because the public slot API does not style host
