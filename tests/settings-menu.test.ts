@@ -110,8 +110,11 @@ describe("Codex activity settings", () => {
   test("updates the open section and index with the same language and accent", async () => {
     const { pages, settings } = await navigate("general", async (page) => {
       expect(page.palette()).toBe("rose")
+      const languageRow = page.rows[0]
+      expect(languageRow.description()).toBe(messages("es").descriptions.language)
       expect(await step(page, "language", 1)).toBe("English")
-      expect(page.rows[0].label()).toBe("Language")
+      expect(languageRow.label()).toBe("Language")
+      expect(languageRow.description()).toBe(messages("en").descriptions.language)
       expect(page.section?.()).toBe("General")
       expect(await step(page, "palette", 1)).toBe("Blue")
       expect(page.palette()).toBe("blue")
@@ -124,6 +127,7 @@ describe("Codex activity settings", () => {
     expect(pages.at(-1)?.title()).toBe("Codex activity settings")
     expect(pages.at(-1)?.palette()).toBe("system")
     expect(pages.at(-1)?.selected).toBe("general")
+    expect(pages.at(-1)?.rows[0].description()).toBe(messages("en").descriptions.general)
   })
 
   test("offers every palette in the inline color control", async () => {

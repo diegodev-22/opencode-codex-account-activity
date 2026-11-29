@@ -141,6 +141,7 @@ describe("Earned rate-limit resets", () => {
     expect(reset.views[0]?.rows[0]).toMatchObject({ id: "credit-0", action: "redeemReset" })
     const firstCredit = reset.views[0]?.rows[0]
     expect(firstCredit && "detail" in firstCredit ? firstCredit.detail?.() : undefined).toBe(messages("en").useCredit)
+    expect(firstCredit?.description()).toBe(messages("en").descriptions.resetCredit)
     expect(reset.views[0]?.rows.at(-1)).toMatchObject({ id: "back", action: "back" })
   })
 

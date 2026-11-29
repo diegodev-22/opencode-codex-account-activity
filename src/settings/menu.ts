@@ -50,7 +50,12 @@ export async function openSettings(
       const result = await showPage({
         ...appearance,
         selected: previous,
-        rows: SECTIONS.map((page) => ({ id: page, label: () => text()[page], action: page })),
+        rows: SECTIONS.map((page) => ({
+          id: page,
+          label: () => text()[page],
+          description: () => text().descriptions[page],
+          action: page,
+        })),
       })
       if (result === undefined || !isSettingsSection(result.action)) return
       section = result.action
@@ -65,6 +70,7 @@ export async function openSettings(
             {
               id: "language",
               label: () => text().language,
+              description: () => text().descriptions.language,
               value: () =>
                 preferences().language === "system"
                   ? text().system
@@ -79,6 +85,7 @@ export async function openSettings(
             {
               id: "palette",
               label: () => text().palette,
+              description: () => text().descriptions.palette,
               value: () => text()[preferences().palette],
               step: (direction) =>
                 update((draft) => {
@@ -87,9 +94,11 @@ export async function openSettings(
             },
           ]
         : VISIBILITY_GROUPS[page].flatMap((key): SettingRow[] => {
+            const label = key === page ? "section" : key
             const row: SettingRow = {
               id: key,
-              label: () => (key === page ? text().section : text()[key]),
+              label: () => text()[label],
+              description: () => text().descriptions[label],
               value: () => (preferences()[key] ? text().on : text().off),
               step: () =>
                 update((draft) => {
@@ -111,6 +120,7 @@ export async function openSettings(
               {
                 id: threshold,
                 label: () => text()[threshold],
+                description: () => text().descriptions[threshold],
                 value: () => `${preferences()[threshold]}%`,
                 step: (direction) =>
                   update((draft) => {
@@ -120,12 +130,22 @@ export async function openSettings(
             ]
           })
     if (page === "limits" && actions.openResets) {
-      rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
+      rows.push({
+        id: "usageResets",
+        label: () => text().usageResets,
+        description: () => text().descriptions.usageResets,
+        action: "usageResets",
+      })
     }
     if (page === "subagents" && actions.clearSubagents) {
-      rows.push({ id: "clearSubagents", label: () => text().clearSubagents, action: "clearSubagents" })
+      rows.push({
+        id: "clearSubagents",
+        label: () => text().clearSubagents,
+        description: () => text().descriptions.clearSubagents,
+        action: "clearSubagents",
+      })
     }
-    rows.push({ id: "back", label: () => text().back, action: "back" })
+    rows.push({ id: "back", label: () => text().back, description: () => text().descriptions.back, action: "back" })
 
     const result = await showPage({ ...appearance, section: () => text()[page], rows, selected })
     if (signal.aborted || result === undefined) return
@@ -140,8 +160,18 @@ export async function openSettings(
         ...appearance,
         section: () => text().clearSubagents,
         rows: [
-          ...SUBAGENT_CLEANUP_MODES.map((mode) => ({ id: mode, label: () => text()[mode], action: mode })),
-          { id: "back", label: () => text().backToSubagents, action: "back" },
+          ...SUBAGENT_CLEANUP_MODES.map((mode) => ({
+            id: mode,
+            label: () => text()[mode],
+            description: () => text().descriptions[mode],
+            action: mode,
+          })),
+          {
+            id: "back",
+            label: () => text().backToSubagents,
+            description: () => text().descriptions.backToSubagents,
+            action: "back",
+          },
         ],
       })
       if (signal.aborted || choice === undefined) return

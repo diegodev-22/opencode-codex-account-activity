@@ -84,6 +84,7 @@ export async function openResetMenu({
     rows.push({
       id: "retry",
       label: () => text.retryReset,
+      description: () => text.descriptions.retryReset,
       detail: () => text.useCredit,
       action: "retryReset",
     })
@@ -92,6 +93,7 @@ export async function openResetMenu({
       rows.push({
         id: `credit-${index}`,
         label: () => choice.title ?? `${text.resetCredit} ${index + 1}`,
+        description: () => text.descriptions.resetCredit,
         detail: () => text.useCredit,
         action: "redeemReset",
       })
@@ -100,6 +102,7 @@ export async function openResetMenu({
       rows.push({
         id: "next",
         label: () => text.countOnlyCredit,
+        description: () => text.descriptions.countOnlyCredit,
         detail: () => text.useCredit,
         action: "nextReset",
       })
@@ -117,7 +120,12 @@ export async function openResetMenu({
     await dialog.alert({ title, message: status })
     return false
   }
-  rows.push({ id: "back", label: () => text.backToLimits, action: "back" })
+  rows.push({
+    id: "back",
+    label: () => text.backToLimits,
+    description: () => text.descriptions.backToLimits,
+    action: "back",
+  })
   const selected = await showPage({
     title: () => title,
     text: () => text,
