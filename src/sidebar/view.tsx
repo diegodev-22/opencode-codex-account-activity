@@ -16,6 +16,7 @@ import type { CodexQuota, CodexUsage, QuotaWindow } from "../codex-account"
 import { messages, type Messages } from "../settings/messages"
 import { resolveLanguage, type Language, type Preferences } from "../settings/preferences"
 import { styleSidebarScrollbar } from "./scrollbar"
+import { visibleSubagents, type ClearedSubagents, type SubagentState } from "./subagents"
 
 type TuiContext = ReturnType<typeof usePlugin>
 type Activity = NonNullable<ReturnType<typeof activityHeatmap>>
@@ -266,7 +267,6 @@ function QuotaPanel(
 }
 
 type SessionCache = TuiContext["data"]["session"]
-type SubagentState = "running" | "succeeded" | "failed" | "interrupted" | "waiting"
 type SubagentModel = { id: string; providerID: string; variant?: string }
 
 /** Parses a model reference from a subagent tool call: `provider/model` with an optional `#variant` suffix. */
@@ -307,14 +307,14 @@ function taskTitle(title: string, model: string, effort: string) {
 }
 
 /**
- * Builds sidebar entries from unarchived child sessions in the current session family.
+ * Builds display metadata for the child sessions visible in the current session family.
  *
  * @remarks
  * Parent tool calls supply task descriptions and requested models. For an active session,
  * only a reply from the current run can supply the displayed model. If no eligible reply
  * provides a model, fall back to the stored session model and then to the tool request.
  */
-function subagentEntries(sessions: SessionCache, sessionID: string) {
+function subagentEntries(sessions: SessionCache, sessionID: string, cleared: Readonly<ClearedSubagents>) {
   const followups = new Map<string, Map<string, { description?: string; model?: SubagentModel }>>()
 
   function taskFor(parentID: string, childID: string) {
@@ -345,29 +345,23 @@ function subagentEntries(sessions: SessionCache, sessionID: string) {
     return tasks.get(childID)
   }
 
-  return sessions
-    .family(sessionID)
-    .flatMap((id) => {
-      const child = sessions.get(id)
-      if (!child?.parentID || child.time.archived != null) return []
-      const state: SubagentState = sessions.status(id) === "running" ? "running" : (child.outcome ?? "waiting")
-      const task = taskFor(child.parentID, id)
+  return visibleSubagents(sessions, sessionID, cleared)
+    .map(({ id, parentID, child, state }) => {
+      const task = taskFor(parentID, id)
       const title = (task?.description ?? child.title ?? "").replace(/\s+/g, " ").trim()
       const assistant = sessions.message.list(id).findLast((message) => message.type === "assistant")
       // While a reused session is running, a reply from a previous run may report a different model.
       const inCurrentRun = assistant && assistant.time.created >= (child.time.busy ?? 0)
       const model = (state !== "running" || inCurrentRun ? assistant?.model : undefined) ?? child.model ?? task?.model
-      return [
-        {
-          id,
-          name: child.agent,
-          title: taskTitle(title, model?.id ?? "", model?.variant ?? ""),
-          model: model?.id,
-          effort: model?.variant,
-          state,
-          updated: child.time.updated,
-        },
-      ]
+      return {
+        id,
+        name: child.agent,
+        title: taskTitle(title, model?.id ?? "", model?.variant ?? ""),
+        model: model?.id,
+        effort: model?.variant,
+        state,
+        updated: child.time.updated,
+      }
     })
     .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || b.updated - a.updated)
 }
@@ -380,9 +374,10 @@ function SubagentPanel(
     width: number
     short: boolean
     preferences: Preferences
+    cleared: Readonly<ClearedSubagents>
   },
 ) {
-  const entries = createMemo(() => subagentEntries(props.context.data.session, props.sessionID))
+  const entries = createMemo(() => subagentEntries(props.context.data.session, props.sessionID, props.cleared))
   const active = createMemo(() => entries().filter((entry) => entry.state === "running").length)
   const theme = () => props.context.theme
   const muted = () => theme().text.muted
@@ -603,6 +598,7 @@ export function SidebarView(
     quota: () => CodexQuota | null
     quotaError: () => boolean
     now: () => number
+    clearedSubagents: Readonly<ClearedSubagents>
   },
 ) {
   const { preferences, usage, loading, error, updatedAt, chart, quota, quotaError, now } = state
@@ -723,6 +719,7 @@ export function SidebarView(
           width={width()}
           short={short()}
           preferences={preferences()}
+          cleared={state.clearedSubagents}
         />
       </Show>
     </box>

@@ -8,6 +8,7 @@ import { openSettings } from "./src/settings/menu"
 import { messages } from "./src/settings/messages"
 import { DEFAULT_PREFERENCES, readPreferences } from "./src/settings/preferences"
 import { openResetMenu, type ResetAttempt } from "./src/settings/reset-menu"
+import { clearSubagents, type ClearedSubagents, type SubagentCleanupMode } from "./src/sidebar/subagents"
 import { SidebarView } from "./src/sidebar/view"
 
 const ACTIVITY_INTERVAL_MS = 30 * 60_000
@@ -24,6 +25,9 @@ export default Plugin.define({
   setup(context) {
     const abort = new AbortController()
     const [stored, updatePreferences] = context.storage.store("preferences", { initial: DEFAULT_PREFERENCES })
+    const [clearedSubagents, updateClearedSubagents] = context.storage.store<ClearedSubagents>("cleared-subagents", {
+      initial: {},
+    })
     const [fiveHourAlertState, updateFiveHourAlertState] = context.storage.memory<QuotaAlertState>("five-hour-alert", {
       initial: { resetAt: null, notified: false },
     })
@@ -55,6 +59,24 @@ export default Plugin.define({
     let lastQuotaAttempt = 0
     const checkedResets = new Set<number>()
     let settingsOpen = false
+
+    async function clearSubagentList(sessionID: string, mode: SubagentCleanupMode) {
+      let count = 0
+      try {
+        await updateClearedSubagents((draft) => {
+          if (!abort.signal.aborted) count = clearSubagents(context.data.session, sessionID, mode, draft)
+        })
+      } catch {
+        if (!abort.signal.aborted) context.ui.toast.show({ message: text().saveFailed, variant: "warning" })
+        return
+      }
+      if (!abort.signal.aborted) {
+        context.ui.toast.show({
+          message: count ? text().subagentsCleared : text().noSubagentsToClear,
+          variant: count ? "success" : "info",
+        })
+      }
+    }
 
     // Keep the last successful activity snapshot and its timestamp if a refresh fails.
     function refresh() {
@@ -206,6 +228,7 @@ export default Plugin.define({
             if (settingsOpen || abort.signal.aborted) return
             settingsOpen = true
             try {
+              const route = context.ui.router.current()
               await openSettings(
                 preferences,
                 async (mutation) => {
@@ -217,24 +240,28 @@ export default Plugin.define({
                 },
                 abort.signal,
                 (page) => showInlinePage(context.ui.dialog, page),
-                (labels) =>
-                  openResetMenu({
-                    dialog: context.ui.dialog,
-                    text: labels,
-                    signal: abort.signal,
-                    palette: () => preferences().palette,
-                    showPage: (page) => showInlinePage(context.ui.dialog, page),
-                    initial: quota(),
-                    loadInitial: quotaForResetMenu,
-                    read: freshQuota,
-                    consume: (request) => consumeReset(request, abort.signal),
-                    pending: () => resetState.pending,
-                    setPending: (pending) => {
-                      updateResetState((draft) => {
-                        draft.pending = pending
-                      })
-                    },
-                  }),
+                {
+                  openResets: (labels) =>
+                    openResetMenu({
+                      dialog: context.ui.dialog,
+                      text: labels,
+                      signal: abort.signal,
+                      palette: () => preferences().palette,
+                      showPage: (page) => showInlinePage(context.ui.dialog, page),
+                      initial: quota(),
+                      loadInitial: quotaForResetMenu,
+                      read: freshQuota,
+                      consume: (request) => consumeReset(request, abort.signal),
+                      pending: () => resetState.pending,
+                      setPending: (pending) => {
+                        updateResetState((draft) => {
+                          draft.pending = pending
+                        })
+                      },
+                    }),
+                  clearSubagents:
+                    route.type === "session" ? (mode) => clearSubagentList(route.sessionID, mode) : undefined,
+                },
               )
             } finally {
               settingsOpen = false
@@ -258,6 +285,7 @@ export default Plugin.define({
           quota,
           quotaError,
           now,
+          clearedSubagents,
         }),
     })
 
