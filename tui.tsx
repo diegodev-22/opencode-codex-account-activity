@@ -13,13 +13,21 @@ import { SidebarView } from "./src/sidebar/view"
 
 const ACTIVITY_INTERVAL_MS = 30 * 60_000
 const QUOTA_INTERVAL_MS = 60_000
+// Delay event-driven reads long enough for usage to settle and coalesce bursts of session events.
 const QUOTA_EVENT_COOLDOWN_MS = 15_000
 const QUOTA_EVENT_DELAY_MS = 1_500
 const CLOCK_INTERVAL_MS = 1_000
 const REFRESH_COMMAND_ID = "opencode.codex-account-activity.refresh"
 const SETTINGS_COMMAND_ID = "opencode.codex-account-activity.settings"
 
-/** Registers the sidebar and commands, and owns account refreshes for the plugin's lifetime. */
+/**
+ * Registers the OpenCode sidebar slot and the manual refresh and settings commands.
+ *
+ * @remarks
+ * Setup owns the account reads, subscriptions, and timers so closing the sidebar does not
+ * discard snapshots or interrupt refreshes. Preferences and cleared subagent revisions are
+ * stored durably. Quota alert state and unresolved redemptions stay in TUI memory.
+ */
 export default Plugin.define({
   id: "opencode.codex-account-activity",
   setup(context) {
@@ -60,6 +68,7 @@ export default Plugin.define({
     const checkedResets = new Set<number>()
     let settingsOpen = false
 
+    /** Rechecks visibility inside the storage update before reporting whether any rows were hidden. */
     async function clearSubagentList(sessionID: string, mode: SubagentCleanupMode) {
       let count = 0
       try {
@@ -78,7 +87,7 @@ export default Plugin.define({
       }
     }
 
-    // Keep the last successful activity snapshot and its timestamp if a refresh fails.
+    /** Shares an in-flight activity read and preserves the last successful snapshot if a later read fails. */
     function refresh() {
       if (abort.signal.aborted) return
       if (activityJob) return activityJob
@@ -100,7 +109,13 @@ export default Plugin.define({
       return activityJob
     }
 
-    // A direct refresh supersedes queued work and preserves the previous quota snapshot on failure.
+    /**
+     * Reads fresh quota data, reusing an in-flight request and superseding any queued read.
+     *
+     * @remarks
+     * Only a successful snapshot reaches the alert checks. On failure, return `null` to
+     * callers that require fresh data while retaining the last successful snapshot for display.
+     */
     function refreshQuota() {
       if (abort.signal.aborted) return
       clearTimeout(queuedQuota)
@@ -158,9 +173,9 @@ export default Plugin.define({
       return (await refreshQuota()) ?? null
     }
 
+    /** Schedules a read after the settle delay and the cooldown since the last attempt. */
     function queueQuotaRefresh() {
       if (abort.signal.aborted || queuedQuota) return
-      // Coalesce session completions and expired resets. Allow usage to settle and respect the quota cooldown.
       queuedQuota = setTimeout(
         () => {
           queuedQuota = undefined
@@ -228,6 +243,7 @@ export default Plugin.define({
             if (settingsOpen || abort.signal.aborted) return
             settingsOpen = true
             try {
+              // Scope cleanup to the session that opened settings; the home screen has no session list to clear.
               const route = context.ui.router.current()
               await openSettings(
                 preferences,
@@ -289,7 +305,7 @@ export default Plugin.define({
         }),
     })
 
-    // Plugin teardown covers requests, timers, and subscriptions that outlive an individual sidebar render.
+    // Abort active requests before removing the timers and listeners that can schedule more work.
     return () => {
       abort.abort()
       clearInterval(refreshTimer)

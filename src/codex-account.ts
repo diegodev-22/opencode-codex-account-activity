@@ -31,7 +31,13 @@ export type QuotaWindow = {
   resetAt: number | null
 }
 
-/** A rate-limit snapshot. A null window means the response did not provide a usable entry for its duration. */
+/**
+ * A rate-limit snapshot. A null window means Codex did not provide a usable entry for its duration.
+ *
+ * @remarks
+ * Older or partial replies may omit the account ID or credit summary. The reset
+ * menu uses the account ID to check whether a redemption still targets the same account.
+ */
 export type CodexQuota = {
   fiveHours: QuotaWindow | null
   weekly: QuotaWindow | null
@@ -39,21 +45,28 @@ export type CodexQuota = {
   resetCredits?: ResetCredits
 }
 
-/** A null credit list means Codex reported a count without itemized credits. */
+/** The reported count and supported credit details. `null` denotes an explicit count-only reply. */
 export type ResetCredits = { availableCount: number; credits: readonly ResetCredit[] | null }
+
+/** One itemized credit, with a display-safe title and an expiry in Unix milliseconds, if provided. */
 export type ResetCredit = { id: string; title: string | null; expiresAt: number | null }
+
+/** A redemption intent. Reuse its idempotency key on retry; omit the credit ID to let Codex choose. */
 export type ResetRequest = { idempotencyKey: string; creditId?: string }
+
+/** Outcomes the client recognizes as definitive responses to a redemption request. */
 export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed"
 
 type AccountMethod = "account/usage/read" | "account/rateLimits/read" | "account/rateLimitResetCredit/consume"
 
 const INITIALIZE_ID = 0
-const READ_ID = 1
+const ACCOUNT_REQUEST_ID = 1
 const REQUEST_TIMEOUT_MS = 20_000
 const FIVE_HOUR_WINDOW_MINUTES = 300
 const WEEKLY_WINDOW_MINUTES = 10_080
 const APP_SERVER_ARGS = ["app-server"]
 
+/** Resolves the executable without relying on shell aliases or interpolating account inputs. */
 function codexCommand() {
   if (process.platform !== "win32") return { command: "codex", args: APP_SERVER_ARGS }
 
@@ -84,9 +97,15 @@ function startCodex() {
  * Runs one account request over the app-server's newline-delimited JSON transport.
  *
  * @remarks
- * Each request owns a fresh app-server process, and the deadline covers both initialization and the account read.
- * When the request settles, the client closes the transport and requests termination if the child is still running.
- * Tests can supply a local fixture process and a shorter deadline without changing the normal Codex launcher.
+ * Each request owns a fresh app-server process and a single deadline covering initialization and the account
+ * operation. Responses are matched by request ID; notifications and unrelated output are ignored. When the
+ * request settles, the client closes its streams and terminates the child if it is still running.
+ *
+ * @param method - The account operation to send after initialization.
+ * @param decode - Validates and normalizes the untrusted `result` before resolving the request.
+ * @param signal - Cancels the operation, including before the process is launched.
+ * @param options - Optional request parameters, process launcher, and deadline override.
+ * @returns The decoded result. The promise rejects on cancellation, timeout, protocol failure, or decode failure.
  *
  * @internal
  */
@@ -159,11 +178,11 @@ export function readCodexAccount<T>(
         initialized = true
         // Complete the initialization handshake before issuing the account request.
         send({ method: "initialized", params: {} })
-        send({ method, id: READ_ID, ...(params ? { params } : {}) })
+        send({ method, id: ACCOUNT_REQUEST_ID, ...(params ? { params } : {}) })
         return
       }
 
-      if (!initialized || message.id !== READ_ID) return
+      if (!initialized || message.id !== ACCOUNT_REQUEST_ID) return
       if (message.error != null || !Object.hasOwn(message, "result")) {
         fail(new Error(`Codex app-server request failed: ${method}`))
         return
@@ -202,7 +221,13 @@ export async function readQuota(signal: AbortSignal): Promise<CodexQuota> {
   return readCodexAccount("account/rateLimits/read", decodeQuota, signal)
 }
 
-/** Redeems one earned reset through the documented Codex app-server method. */
+/**
+ * Requests redemption of one earned rate-limit reset through the Codex app-server.
+ *
+ * @remarks
+ * Confirmation and eligibility checks belong to the caller. If the transport fails
+ * after the request is sent, the result is uncertain; a retry must reuse the same idempotency key.
+ */
 export async function consumeReset(request: ResetRequest, signal: AbortSignal): Promise<ResetOutcome> {
   return readCodexAccount("account/rateLimitResetCredit/consume", decodeResetOutcome, signal, { params: request })
 }
@@ -260,7 +285,14 @@ export function decodeUsage(value: unknown): CodexUsage {
   }
 }
 
-/** Normalizes the named or legacy Codex rate-limit bucket and identifies each window by duration. */
+/**
+ * Normalizes the Codex rate-limit and reset-credit data used by the sidebar.
+ *
+ * @remarks
+ * A named Codex bucket takes precedence over the legacy response field.
+ * Window duration, rather than slot order, identifies the five-hour and
+ * weekly limits. Missing windows remain `null` independently of one another.
+ */
 export function decodeQuota(value: unknown): CodexQuota {
   const result = asRecord(value)
   const legacy = asRecord(result.rateLimits)
@@ -284,7 +316,6 @@ export function decodeQuota(value: unknown): CodexQuota {
     }
   }
 
-  // Window duration identifies the limit; primary and secondary are not fixed duration labels.
   const windows = [readWindow(bucket.primary), readWindow(bucket.secondary)]
   return {
     fiveHours: windows.find((entry) => entry?.minutes === FIVE_HOUR_WINDOW_MINUTES)?.window ?? null,
@@ -294,11 +325,17 @@ export function decodeQuota(value: unknown): CodexQuota {
   }
 }
 
-/** Exposes only supported, available credits while retaining the authoritative count. */
+/**
+ * Retains Codex's reported count while filtering itemized credits to supported, available entries.
+ *
+ * @remarks
+ * The visible list can be shorter than the count. Only an explicit `null` detail
+ * field means Codex supplied a count-only response. An omitted or malformed field
+ * becomes an empty list so the UI cannot treat it as permission to choose implicitly.
+ */
 function readResetCredits(value: unknown): { resetCredits?: ResetCredits } {
   const { availableCount, credits } = asRecord(value)
   if (typeof availableCount !== "number" || !Number.isSafeInteger(availableCount) || availableCount < 0) return {}
-  // An invalid detail payload is not equivalent to Codex explicitly returning a count-only response.
   const seen = new Set<string>()
   const rows = Array.isArray(credits)
     ? credits.flatMap((row): ResetCredit[] => {

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { activityHeatmap, activityYear, chartBands, shortDate } from "../src/activity-calendar"
 
-/** Builds a synthetic activity index with an explicit UTC reference date for reproducible tests. */
+/**
+ * Builds an activity index against a fixed UTC clock.
+ *
+ * @remarks
+ * The duplicate leap-day buckets test replacement, while the impossible and future
+ * dates have larger totals so accepting either would also change the intensity scale.
+ */
 function fixture(today = "2025-01-05T23:59:59Z") {
   const activity = activityHeatmap(
     [
@@ -80,6 +86,7 @@ describe("activity calendar", () => {
     expect(spanish.axis).toContain("ene")
     expect(english.axis).toContain("Jan")
     expect(english.rows[0].label).toBe("Su")
+    // Compare cell geometry as well as day data because localization must not move the hover targets.
     expect(english.rows.map(({ cells }) => cells)).toEqual(spanish.rows.map(({ cells }) => cells))
     const timestamp = Date.parse("2025-01-05T23:59:59Z")
     expect(shortDate(timestamp, "es")).toBe("5 ene")

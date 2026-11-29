@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { quotaAlert } from "../src/quota-alert"
 
+/** The starting state used independently by the five-hour and weekly trackers. */
 const initial = { resetAt: null, notified: false }
 
 describe("Quota window usage alerts", () => {
@@ -9,6 +10,7 @@ describe("Quota window usage alerts", () => {
     const dip = quotaAlert(reached.state, { used: 79, resetAt: 100 }, 80, 2)
     expect(reached.notify).toBe(true)
     expect(dip.notify).toBe(false)
+    // A dip cannot rearm a known window; a later reset timestamp can.
     expect(quotaAlert(dip.state, { used: 95, resetAt: 100 }, 80, 3).notify).toBe(false)
     expect(quotaAlert(dip.state, { used: 95, resetAt: 200 }, 80, 101).notify).toBe(true)
   })

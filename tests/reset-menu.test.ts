@@ -4,6 +4,7 @@ import type { InlinePage, PageSelection } from "../src/settings/inline-page"
 import { messages } from "../src/settings/messages"
 import { openResetMenu, type ResetAttempt } from "../src/settings/reset-menu"
 
+// The reported count can exceed the number of credit types the plugin can redeem.
 const credits = decodeQuota({
   accountId: "test-account",
   rateLimitResetCredits: {
@@ -15,7 +16,13 @@ const credits = decodeQuota({
   },
 })
 
-/** Records the network and dialog sequence without reading or spending real credits. */
+/**
+ * Records dialog and transport operations without reading or spending real credits.
+ *
+ * @remarks
+ * `onConfirm` lets tests change the account while the confirmation is open.
+ * An injected failure records the request before throwing, simulating a lost reply.
+ */
 function harness(account = credits) {
   let snapshot = account
   let attempt: ResetAttempt | null = null
@@ -134,6 +141,7 @@ describe("Earned rate-limit resets", () => {
     expect(reset.views[0]?.rows[0]).toMatchObject({ id: "credit-0", action: "redeemReset" })
     const firstCredit = reset.views[0]?.rows[0]
     expect(firstCredit && "detail" in firstCredit ? firstCredit.detail?.() : undefined).toBe(messages("en").useCredit)
+    expect(firstCredit?.description()).toBe(messages("en").descriptions.resetCredit)
     expect(reset.views[0]?.rows.at(-1)).toMatchObject({ id: "back", action: "back" })
   })
 

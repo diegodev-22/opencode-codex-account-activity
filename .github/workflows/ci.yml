@@ -7,10 +7,12 @@ on:
       - main
       - develop
 
+# Repository validation needs checkout access but does not write to the repository.
 permissions:
   contents: read
 
 concurrency:
+  # Replace obsolete runs for the same PR or ref without cancelling runs for other branches.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
@@ -47,6 +49,7 @@ jobs:
         run: bun test
 
       - name: Check package contents
+        # Inspect the distribution allowlist without producing or publishing a tarball.
         run: npm pack --dry-run
 
       # This test requires a POSIX pseudoterminal; Windows still runs the checks above.

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto"
 import type { Dialog } from "@opencode/plugin/tui/context"
-import type { InlinePage, PageSelection, SettingRow } from "./inline-page"
 import type { CodexQuota, ResetOutcome, ResetRequest } from "../codex-account"
+import type { InlinePage, PageSelection, SettingRow } from "./inline-page"
 import type { Messages } from "./messages"
 import type { Palette } from "./preferences"
 
+/** The original redemption request and account identity retained until the outcome is known. */
 export type ResetAttempt = { request: ResetRequest; accountId?: string }
 
 type ResetMenu = {
@@ -13,14 +14,18 @@ type ResetMenu = {
   signal: AbortSignal
   palette: () => Palette
   showPage: (page: InlinePage) => Promise<PageSelection | undefined>
+  /** Cached quota data for the first display; it is not sufficient to authorize a redemption. */
   initial?: CodexQuota | null
+  /** Provides the first snapshot when the menu opens without cached data. */
   loadInitial: () => Promise<CodexQuota | null>
+  /** Forces a fresh read before a confirmed redemption and again after the attempt. */
   read: () => Promise<CodexQuota | null>
   consume: (request: ResetRequest) => Promise<ResetOutcome>
   pending: () => ResetAttempt | null
   setPending: (attempt: ResetAttempt | null) => void
 }
 
+/** Excludes locally expired credits even if the server snapshot still lists them as available. */
 function eligible(snapshot: CodexQuota, now: number) {
   const summary = snapshot.resetCredits
   if (!summary?.availableCount) return []
@@ -32,7 +37,7 @@ function canUseNext(snapshot: CodexQuota) {
   return Boolean(snapshot.accountId && snapshot.resetCredits?.availableCount && snapshot.resetCredits.credits === null)
 }
 
-/** A retry must target the same account or the same globally opaque credit identifier. */
+/** Checks account identity when known. An anonymous retry must retain its original explicit credit ID. */
 function canRetry(snapshot: CodexQuota, attempt: ResetAttempt) {
   return attempt.accountId
     ? snapshot.accountId === attempt.accountId
@@ -40,10 +45,14 @@ function canRetry(snapshot: CodexQuota, attempt: ResetAttempt) {
 }
 
 /**
- * Presents reported credits and confirms any write. A lost reply keeps one in-memory attempt so
- * a manual retry reuses the same idempotency key instead of spending a second credit.
+ * Presents reported credits and requires confirmation before requesting redemption.
  *
- * @returns Whether the settings workflow should return to the limits section.
+ * @remarks
+ * Before sending the request, recheck the account, credit eligibility, and any pending attempt
+ * because the confirmation dialog may have stayed open while those changed. An ambiguous
+ * result keeps the request in memory so an explicit retry can reuse its idempotency key.
+ *
+ * @returns `true` to return to the limits section, or `false` to end the settings workflow.
  */
 export async function openResetMenu({
   dialog,
@@ -75,6 +84,7 @@ export async function openResetMenu({
     rows.push({
       id: "retry",
       label: () => text.retryReset,
+      description: () => text.descriptions.retryReset,
       detail: () => text.useCredit,
       action: "retryReset",
     })
@@ -83,6 +93,7 @@ export async function openResetMenu({
       rows.push({
         id: `credit-${index}`,
         label: () => choice.title ?? `${text.resetCredit} ${index + 1}`,
+        description: () => text.descriptions.resetCredit,
         detail: () => text.useCredit,
         action: "redeemReset",
       })
@@ -91,6 +102,7 @@ export async function openResetMenu({
       rows.push({
         id: "next",
         label: () => text.countOnlyCredit,
+        description: () => text.descriptions.countOnlyCredit,
         detail: () => text.useCredit,
         action: "nextReset",
       })
@@ -108,7 +120,12 @@ export async function openResetMenu({
     await dialog.alert({ title, message: status })
     return false
   }
-  rows.push({ id: "back", label: () => text.backToLimits, action: "back" })
+  rows.push({
+    id: "back",
+    label: () => text.backToLimits,
+    description: () => text.descriptions.backToLimits,
+    action: "back",
+  })
   const selected = await showPage({
     title: () => title,
     text: () => text,
@@ -129,10 +146,9 @@ export async function openResetMenu({
     message: retry ? text.confirmRetry : `${text.confirmReset} ${text.resetScope}`,
     label: { confirm: text.useCredit, cancel: text.cancel },
   })
-  // OpenCode 2.4.1 reports Escape as explicit cancellation with the new dialog design.
+  // The host can report Escape as a negative confirmation; only a positive result permits redemption.
   if (signal.aborted || !confirmed) return false
 
-  // Re-read after the user confirms; a dialog may have been open while the account or credits changed.
   const current = await read()
   if (signal.aborted) return false
   const stillEligible =

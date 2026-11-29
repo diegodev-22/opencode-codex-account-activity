@@ -15,7 +15,20 @@ function cycle<T>(values: readonly T[], current: T, direction: Direction) {
   return values[(values.indexOf(current) + values.length + direction) % values.length]
 }
 
-/** Shares one presentation across the index, sections, and their actions. */
+/**
+ * Runs the settings workflow using the same inline dialog for the index, sections, and action choices.
+ *
+ * @remarks
+ * Preference edits keep the current dialog mounted. Navigation actions close that page before
+ * opening the next, and the row ID restores focus on return. External actions are shown only
+ * when their callbacks are available; this menu does not decide credit or subagent eligibility.
+ *
+ * @param preferences - Reactive accessor for the normalized preferences.
+ * @param update - Persists an in-place edit to the preferences draft.
+ * @param signal - Indicates plugin teardown; do not dispatch a selection after cancellation.
+ * @param showPage - Opens one page and resolves when it closes.
+ * @param actions - Optional handlers for reset credits and session-scoped subagent cleanup.
+ */
 export async function openSettings(
   preferences: () => Preferences,
   update: Update,
@@ -32,13 +45,17 @@ export async function openSettings(
   const text = () => messages(preferences().language)
   const appearance = { title: () => text().settings, text, palette: () => preferences().palette }
 
-  // Keep a single dialog active at a time and preserve the selected row after saving.
   while (!signal.aborted) {
     if (!section) {
       const result = await showPage({
         ...appearance,
         selected: previous,
-        rows: SECTIONS.map((page) => ({ id: page, label: () => text()[page], action: page })),
+        rows: SECTIONS.map((page) => ({
+          id: page,
+          label: () => text()[page],
+          description: () => text().descriptions[page],
+          action: page,
+        })),
       })
       if (result === undefined || !isSettingsSection(result.action)) return
       section = result.action
@@ -53,6 +70,7 @@ export async function openSettings(
             {
               id: "language",
               label: () => text().language,
+              description: () => text().descriptions.language,
               value: () =>
                 preferences().language === "system"
                   ? text().system
@@ -67,6 +85,7 @@ export async function openSettings(
             {
               id: "palette",
               label: () => text().palette,
+              description: () => text().descriptions.palette,
               value: () => text()[preferences().palette],
               step: (direction) =>
                 update((draft) => {
@@ -75,9 +94,11 @@ export async function openSettings(
             },
           ]
         : VISIBILITY_GROUPS[page].flatMap((key): SettingRow[] => {
+            const label = key === page ? "section" : key
             const row: SettingRow = {
               id: key,
-              label: () => (key === page ? text().section : text()[key]),
+              label: () => text()[label],
+              description: () => text().descriptions[label],
               value: () => (preferences()[key] ? text().on : text().off),
               step: () =>
                 update((draft) => {
@@ -86,6 +107,7 @@ export async function openSettings(
             }
             if (page !== "limits") return [row]
 
+            // Group each quota alert with its own threshold without making the threshold a boolean preference.
             const threshold =
               key === "quotaAlerts"
                 ? "alertThreshold"
@@ -98,6 +120,7 @@ export async function openSettings(
               {
                 id: threshold,
                 label: () => text()[threshold],
+                description: () => text().descriptions[threshold],
                 value: () => `${preferences()[threshold]}%`,
                 step: (direction) =>
                   update((draft) => {
@@ -107,12 +130,22 @@ export async function openSettings(
             ]
           })
     if (page === "limits" && actions.openResets) {
-      rows.push({ id: "usageResets", label: () => text().usageResets, action: "usageResets" })
+      rows.push({
+        id: "usageResets",
+        label: () => text().usageResets,
+        description: () => text().descriptions.usageResets,
+        action: "usageResets",
+      })
     }
     if (page === "subagents" && actions.clearSubagents) {
-      rows.push({ id: "clearSubagents", label: () => text().clearSubagents, action: "clearSubagents" })
+      rows.push({
+        id: "clearSubagents",
+        label: () => text().clearSubagents,
+        description: () => text().descriptions.clearSubagents,
+        action: "clearSubagents",
+      })
     }
-    rows.push({ id: "back", label: () => text().back, action: "back" })
+    rows.push({ id: "back", label: () => text().back, description: () => text().descriptions.back, action: "back" })
 
     const result = await showPage({ ...appearance, section: () => text()[page], rows, selected })
     if (signal.aborted || result === undefined) return
@@ -127,8 +160,18 @@ export async function openSettings(
         ...appearance,
         section: () => text().clearSubagents,
         rows: [
-          ...SUBAGENT_CLEANUP_MODES.map((mode) => ({ id: mode, label: () => text()[mode], action: mode })),
-          { id: "back", label: () => text().backToSubagents, action: "back" },
+          ...SUBAGENT_CLEANUP_MODES.map((mode) => ({
+            id: mode,
+            label: () => text()[mode],
+            description: () => text().descriptions[mode],
+            action: mode,
+          })),
+          {
+            id: "back",
+            label: () => text().backToSubagents,
+            description: () => text().descriptions.backToSubagents,
+            action: "back",
+          },
         ],
       })
       if (signal.aborted || choice === undefined) return

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { decodeQuota, decodeUsage, readQuota, readUsage } from "../src/codex-account"
 
+// Decoder tests use synthetic replies; process and protocol behavior belongs to the transport tests.
 describe("Codex account usage", () => {
   test("keeps unavailable metrics distinct from measured zeros", () => {
     // A zero-day streak is a valid measurement. Omitted metrics and a null bucket list are not measurements.

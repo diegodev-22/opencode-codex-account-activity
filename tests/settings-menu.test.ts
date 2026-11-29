@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { messages } from "../src/settings/messages"
 import type { Direction, InlinePage, PageSelection, SettingsSection } from "../src/settings/inline-page"
+import { messages } from "../src/settings/messages"
 import { openSettings } from "../src/settings/menu"
 import {
   DEFAULT_PREFERENCES,
@@ -10,7 +10,13 @@ import {
   VISIBILITY_GROUPS,
 } from "../src/settings/preferences"
 
-/** Exercises the section model without remounting it or starting a terminal renderer. */
+/**
+ * Drives the settings workflow without a terminal renderer.
+ *
+ * @remarks
+ * Opens the target section once, then passes section and submenu pages to the
+ * test. Returning to the index exposes its restored selection without reopening it.
+ */
 async function navigate(
   section: SettingsSection,
   interact: (page: InlinePage) => Promise<PageSelection | undefined>,
@@ -104,8 +110,11 @@ describe("Codex activity settings", () => {
   test("updates the open section and index with the same language and accent", async () => {
     const { pages, settings } = await navigate("general", async (page) => {
       expect(page.palette()).toBe("rose")
+      const languageRow = page.rows[0]
+      expect(languageRow.description()).toBe(messages("es").descriptions.language)
       expect(await step(page, "language", 1)).toBe("English")
-      expect(page.rows[0].label()).toBe("Language")
+      expect(languageRow.label()).toBe("Language")
+      expect(languageRow.description()).toBe(messages("en").descriptions.language)
       expect(page.section?.()).toBe("General")
       expect(await step(page, "palette", 1)).toBe("Blue")
       expect(page.palette()).toBe("blue")
@@ -118,6 +127,7 @@ describe("Codex activity settings", () => {
     expect(pages.at(-1)?.title()).toBe("Codex activity settings")
     expect(pages.at(-1)?.palette()).toBe("system")
     expect(pages.at(-1)?.selected).toBe("general")
+    expect(pages.at(-1)?.rows[0].description()).toBe(messages("en").descriptions.general)
   })
 
   test("offers every palette in the inline color control", async () => {

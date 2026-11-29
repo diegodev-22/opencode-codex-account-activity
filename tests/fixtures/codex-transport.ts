@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { createInterface } from "node:readline"
 
+// The parent selects one scenario per child process, mirroring the production transport's request scope.
 const scenario = process.argv[2]
 const input = createInterface({ input: process.stdin })
 
@@ -9,7 +10,13 @@ function reply(message: unknown) {
   process.stdout.write(`${JSON.stringify(message)}\r\n`)
 }
 
-/** Serves one account request and validates the exact order of the client's handshake. */
+/**
+ * Asserts the wire sequence and serves the selected synthetic response or failure.
+ *
+ * @remarks
+ * Protocol frames go to stdout. The stalled-read scenario acknowledges receipt
+ * on stderr so the parent can cancel at a known point without completing the request.
+ */
 async function serve() {
   let received = 0
   for await (const line of input) {

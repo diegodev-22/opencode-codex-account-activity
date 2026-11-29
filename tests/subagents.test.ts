@@ -16,6 +16,7 @@ function session(id: string, changes: Partial<Session> = {}): Session {
   }
 }
 
+/** Models one family and supplies live status separately from each child's last recorded outcome. */
 function sessionCache() {
   const records = [
     session("root", { parentID: undefined }),
@@ -23,6 +24,7 @@ function sessionCache() {
     session("waiting"),
     session("failed", { outcome: "failed" }),
     session("interrupted", { outcome: "interrupted" }),
+    // A running child can still carry the successful outcome of its preceding run.
     session("working", { outcome: "succeeded" }),
     session("archived", { outcome: "succeeded", time: { created: 1, updated: 2, archived: 3 } }),
     session("other", { parentID: "other-root", outcome: "succeeded" }),
@@ -63,6 +65,7 @@ describe("subagent list cleanup", () => {
     expect(getDone()?.state).toBe("running")
 
     const child = cache.get("done")!
+    // Advance only the idle timestamp to isolate the effect of a new execution on the cleared revision.
     child.time.idle = 3
     running.delete("done")
     expect(getDone()?.state).toBe("succeeded")
