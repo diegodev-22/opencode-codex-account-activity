@@ -14,6 +14,7 @@ Desktop GUI.
 ## Platform compatibility
 
 - **Windows:** Interactive use has been verified with OpenCode **2.3.2** and Codex CLI **0.162.1**.
+  With OpenCode **2.4.3**, a synthetic TUI smoke test verified sidebar rendering, manual refresh, and the weekly quota alert.
 - **Linux and macOS:** CI runs the checks and an OpenCode terminal smoke test with synthetic Codex responses.
   It does not test a real Codex installation, sign-in, live account requests, or the complete interactive workflow.
   Compatibility on these platforms has **not yet been fully verified**.
@@ -122,11 +123,11 @@ npm pack --dry-run
 ```
 
 GitHub Actions runs these checks on Windows, Ubuntu, and macOS without a signed-in Codex account.
-On Ubuntu and macOS, CI also launches OpenCode **2.4.2** in an isolated terminal and checks that the sidebar renders
+On Ubuntu and macOS, CI also launches OpenCode **2.4.3** in an isolated terminal and checks that the sidebar renders
 the calendar and both quota windows using synthetic Codex app-server responses. This smoke test does not exercise
 live account requests or establish full interactive compatibility.
 
-To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.4.2** already installed:
+To reproduce the smoke test on Linux or macOS with Python 3.11+ and OpenCode **2.4.3** already installed:
 
 ```sh
 python3 tests/smoke/opencode_sidebar.py "$(command -v opencode)"
