@@ -1,12 +1,15 @@
 import type { usePlugin } from "@opencode/plugin/tui"
 import type { Palette } from "./settings/preferences"
 
+/** Theme tokens provided by the OpenCode renderer, shared by all plugin views. */
 export type Theme = ReturnType<typeof usePlugin>["theme"]
 
 type RGB = { r: number; g: number; b: number }
+/** Four heatmap colors ordered from the lowest nonzero intensity to the peak. */
 type AccentPalette = { accent: string; levels: string[] }
 type BuiltInPalette = Exclude<Palette, "system">
 
+// Preserve the original colors for established palette choices; newer presets are generated from their hue.
 const LEGACY_PALETTES = {
   rose: {
     dark: { accent: "#ff79b9", levels: ["#9e3c68", "#c84f88", "#f76aac", "#ffacd3"] },
@@ -47,6 +50,7 @@ function hex(value: number) {
     .padStart(2, "0")
 }
 
+/** Converts a hue in degrees and normalized saturation and lightness to a terminal-ready RGB hex color. */
 function hslColor(hue: number, saturation: number, lightness: number) {
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
   const segment = hue / 60
@@ -89,6 +93,7 @@ function rgbHex({ r, g, b }: RGB) {
   return `#${hex(r)}${hex(g)}${hex(b)}`
 }
 
+/** Moves higher intensities away from the background by reversing the lightness ramp on light themes. */
 function generatedPalette(hue: number, dark: boolean, saturation = 0.88): AccentPalette {
   const levels = dark ? [0.34, 0.47, 0.6, 0.73] : [0.7, 0.57, 0.45, 0.34]
   const accentLightness = dark ? 0.72 : 0.38
@@ -110,7 +115,14 @@ function systemPalette(theme: Theme, dark: boolean): AccentPalette {
   }
 }
 
-/** Selects the same accent in the sidebar and settings, adapting contrast to the active host theme. */
+/**
+ * Resolves the accent and heatmap colors shared by the sidebar and settings.
+ *
+ * @remarks
+ * The background's weighted brightness selects the light or dark ramp. The
+ * `system` palette uses OpenCode's semantic accent; the other choices keep their
+ * own hue while the host theme continues to supply neutral UI colors.
+ */
 export function accentPalette(theme: Theme, palette: Palette) {
   const { r, g, b } = theme.background.base
   const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5

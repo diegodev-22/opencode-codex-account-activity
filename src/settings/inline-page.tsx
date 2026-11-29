@@ -6,14 +6,23 @@ import type { SubagentCleanupMode } from "../sidebar/subagents"
 import type { Messages } from "./messages"
 import type { Palette, Section } from "./preferences"
 
+/** One backward or forward step, shared by keyboard and pointer controls. */
 export type Direction = -1 | 1
 export type SettingsSection = "general" | Section
 export type SectionAction = SettingsSection | "back" | "usageResets" | "clearSubagents"
 export type InlineAction = SectionAction | SubagentCleanupMode | "redeemReset" | "retryReset" | "nextReset"
+/**
+ * A row either edits a preference in place or returns a selection to the caller.
+ *
+ * @remarks
+ * Labels and values are accessors so changes in language or preferences update the mounted dialog.
+ * Action rows may display details without acquiring the value-editing behavior.
+ */
 export type SettingRow = { id: string; label: () => string } & (
   | { value: () => string; step: (direction: Direction) => Promise<void> }
   | { action: InlineAction; detail?: () => string }
 )
+/** The dialog model. `section` supplies a heading and distinguishes a section from the settings index. */
 export type InlinePage = {
   title: () => string
   section?: () => string
@@ -22,6 +31,7 @@ export type InlinePage = {
   rows: readonly SettingRow[]
   selected?: string
 }
+/** The action and originating row ID, which distinguish multiple rows with the same action. */
 export type PageSelection = { action: InlineAction; id: string }
 
 // Reserve one shared value column; changing an option must not move either arrow's hit target.
@@ -29,7 +39,13 @@ const VALUE_WIDTH = 12
 const CONTROL_WIDTH = 3
 const LABEL_GUTTER = 2
 
-/** Keeps a section mounted while its reactive values change, using the host modal for dismissal. */
+/**
+ * Shows a reactive settings page in OpenCode's dialog.
+ *
+ * @param dialog - The host dialog API that handles dismissal and focus restoration.
+ * @param page - The page model, including the initial row to focus, if supplied.
+ * @returns The chosen action after the dialog closes, or `undefined` if it closed without a selection.
+ */
 export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialog"], page: InlinePage) {
   return new Promise<PageSelection | undefined>((resolve) => {
     let selection: PageSelection | undefined
@@ -48,7 +64,7 @@ export function showInlinePage(dialog: ReturnType<typeof usePlugin>["ui"]["dialo
   })
 }
 
-/** Uses the same increment action for the keyboard, row clicks, and the individual arrow hit targets. */
+/** Renders the visible slice of rows and shares input handling between keyboard and pointer controls. */
 function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelection) => void }) {
   const context = usePlugin()
   const dimensions = useTerminalDimensions()
@@ -66,6 +82,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   const rowBudget = () => Math.max(1, dimensions().height - 10 - 3 * verticalInset())
   const rowGap = () => (rowBudget() >= rows.length * 2 - 1 ? 1 : 0)
   const rowCount = () => Math.floor((rowBudget() + rowGap()) / (1 + rowGap()))
+  // Shift the visible slice only far enough to include the active row, within the available rows.
   const start = () => Math.max(0, Math.min(active() - rowCount() + 1, rows.length - rowCount()))
   const visible = () => rows.slice(start(), start() + rowCount())
   const theme = () => context.theme
@@ -146,6 +163,7 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
                 flexShrink={0}
                 onMouseUp={(event) => {
                   if (event.button !== 0) return
+                  // The arrow handles its own step; bubbling would also activate the row.
                   event.stopPropagation()
                   setActive(index())
                   void change(row, direction)

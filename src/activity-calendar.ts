@@ -1,7 +1,12 @@
 import type { UsageBucket } from "./codex-account"
+import type { Language } from "./settings/preferences"
 
+/** The duration of a UTC day in milliseconds, independent of local daylight-saving changes. */
 export const DAY_MS = 86_400_000
+
+/** Default number of terminal columns reserved for a weekday label and its padding. */
 export const WEEKDAY_WIDTH = 3
+
 /** Calendar glyphs in increasing intensity order, starting with the marker for a day without recorded activity. */
 export const LEVEL_GLYPHS = ["·", "░", "▒", "▓", "█"] as const
 
@@ -16,6 +21,7 @@ const MONTH_LABELS = {
   en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
 }
 
+/** An indexed snapshot shared by all year pages, with inclusive UTC day bounds and a common peak. */
 type Activity = {
   firstDay: number
   todayUtc: number
@@ -27,6 +33,8 @@ type Activity = {
 
 /** A visible UTC day, with its timestamp in milliseconds and its intensity level (zero means no recorded activity). */
 export type ActivityDay = { date: number; tokens: number; level: number }
+
+/** The seven Sunday-first dates in one visual column; `null` cells are alignment padding. */
 type ActivityWeek = { month: number; days: ReadonlyArray<ActivityDay | null> }
 type ActivityYear = { start: number; end: number; weeks: ActivityWeek[] }
 
@@ -43,6 +51,10 @@ function parseDay(value: string) {
  * @remarks
  * All year pages share the same peak so that a given token count has the same intensity in every year.
  * The navigation range ends in the year containing `today`, even if no activity was recorded that year.
+ *
+ * @param buckets - Daily totals reported by Codex. Invalid dates and nonpositive counts are ignored.
+ * @param today - Reference instant used to exclude future UTC dates and bound navigation.
+ * @returns The indexed snapshot, or `null` when the reference date or all buckets are unusable.
  */
 export function activityHeatmap(buckets: readonly UsageBucket[], today = new Date()): Activity | null {
   const todayUtc = Math.floor(today.getTime() / DAY_MS) * DAY_MS
@@ -76,6 +88,10 @@ export function activityHeatmap(buckets: readonly UsageBucket[], today = new Dat
  *
  * @remarks
  * Dates outside the visible range are blank cells. Dates within the range without a bucket appear at zero intensity.
+ *
+ * @param activity - The full index, including the peak used across all years.
+ * @param year - The UTC calendar year to display.
+ * @returns The clipped date bounds and Sunday-aligned weeks; the weeks are empty for an invalid or out-of-range year.
  */
 export function activityYear(activity: Activity, year: number): ActivityYear {
   const prefix = String(year).padStart(4, "0")
@@ -116,7 +132,10 @@ export function shortDate(time: number, language: Language = "es") {
  * of the rendered row, including the weekday label, so they can also be used for mouse hit testing.
  *
  * @param width - The number of columns available for weeks, excluding the weekday labels.
+ * @param weeks - Consecutive weeks from a single year page, already in chronological order.
  * @param weekdayWidth - The number of columns reserved for weekday labels.
+ * @param language - The language used for the month axis and weekday labels.
+ * @returns The bands in chronological order, with cell widths and row-relative offsets.
  */
 export function chartBands(
   width: number,
@@ -148,6 +167,7 @@ export function chartBands(
   })
 }
 
+/** Lays out a nonempty band without letting month labels or gaps consume space needed by its week cells. */
 function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth: number, language: Language) {
   const boundaries = weeks.map(({ month }, week) => week > 0 && month !== weeks[week - 1].month)
   // Allocate width to day cells first; month separators use only the remaining columns.
@@ -190,4 +210,3 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
     })),
   }
 }
-import type { Language } from "./settings/preferences"

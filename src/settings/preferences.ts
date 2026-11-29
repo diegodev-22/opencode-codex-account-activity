@@ -1,3 +1,4 @@
+/** Stable preference values in the order used by the settings palette selector. */
 export const PALETTE_NAMES = [
   "rose",
   "blue",
@@ -23,7 +24,7 @@ export const PALETTE_NAMES = [
 
 export type Palette = (typeof PALETTE_NAMES)[number]
 
-/** Defaults keep the original sidebar visible and leave notifications opt-in. */
+/** Initial values for new installations and fallbacks for preferences that older installations lack. */
 export const DEFAULT_PREFERENCES = {
   language: "es" as "es" | "en" | "system",
   palette: "rose" as Palette,
@@ -53,6 +54,7 @@ export const DEFAULT_PREFERENCES = {
   agentTask: true,
 }
 
+/** Fully normalized preferences consumed by the settings menu and sidebar. */
 export type Preferences = typeof DEFAULT_PREFERENCES
 export type LanguagePreference = Preferences["language"]
 export type Language = Exclude<LanguagePreference, "system">
@@ -61,7 +63,13 @@ export type Visibility = {
   [Key in keyof Preferences]: Preferences[Key] extends boolean ? Key : never
 }[keyof Preferences]
 
-/** Defines the sidebar controls shared by the native menu and the renderer. */
+/**
+ * Defines the boolean controls in their menu order.
+ *
+ * @remarks
+ * The first key of each group toggles the whole section; the remaining keys toggle individual
+ * details or alerts. The same list identifies which stored values must be read as booleans.
+ */
 export const VISIBILITY_GROUPS = {
   account: [
     "account",
@@ -79,7 +87,13 @@ export const VISIBILITY_GROUPS = {
 
 export type Section = keyof typeof VISIBILITY_GROUPS
 
-/** Preserves existing behavior when durable storage predates a preference or contains an invalid value. */
+/**
+ * Normalizes a stored preference snapshot without changing the stored record.
+ *
+ * @remarks
+ * Known, valid values are copied over the defaults. Both missing fields from older installs
+ * and invalid values fall back to defaults, and an explicitly stored `false` is preserved.
+ */
 export function readPreferences(stored: Partial<Preferences>): Preferences {
   const preferences = { ...DEFAULT_PREFERENCES }
   for (const keys of Object.values(VISIBILITY_GROUPS)) {

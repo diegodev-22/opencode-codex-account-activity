@@ -15,7 +15,20 @@ function cycle<T>(values: readonly T[], current: T, direction: Direction) {
   return values[(values.indexOf(current) + values.length + direction) % values.length]
 }
 
-/** Shares one presentation across the index, sections, and their actions. */
+/**
+ * Runs the settings workflow using the same inline dialog for the index, sections, and action choices.
+ *
+ * @remarks
+ * Preference edits keep the current dialog mounted. Navigation actions close that page before
+ * opening the next, and the row ID restores focus on return. External actions are shown only
+ * when their callbacks are available; this menu does not decide credit or subagent eligibility.
+ *
+ * @param preferences - Reactive accessor for the normalized preferences.
+ * @param update - Persists an in-place edit to the preferences draft.
+ * @param signal - Indicates plugin teardown; do not dispatch a selection after cancellation.
+ * @param showPage - Opens one page and resolves when it closes.
+ * @param actions - Optional handlers for reset credits and session-scoped subagent cleanup.
+ */
 export async function openSettings(
   preferences: () => Preferences,
   update: Update,
@@ -32,7 +45,6 @@ export async function openSettings(
   const text = () => messages(preferences().language)
   const appearance = { title: () => text().settings, text, palette: () => preferences().palette }
 
-  // Keep a single dialog active at a time and preserve the selected row after saving.
   while (!signal.aborted) {
     if (!section) {
       const result = await showPage({
@@ -86,6 +98,7 @@ export async function openSettings(
             }
             if (page !== "limits") return [row]
 
+            // Group each quota alert with its own threshold without making the threshold a boolean preference.
             const threshold =
               key === "quotaAlerts"
                 ? "alertThreshold"

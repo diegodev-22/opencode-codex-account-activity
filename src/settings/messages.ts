@@ -1,6 +1,7 @@
 import { resolveLanguage, type LanguagePreference } from "./preferences"
 
 // The Spanish catalog defines the keys that every supported language must supply.
+/** The default language also defines the complete message schema. */
 const es = {
   settings: "Ajustes de actividad de Codex",
   general: "General",
@@ -121,6 +122,7 @@ const es = {
   refreshed: "Actividad y límites de Codex actualizados",
 }
 
+// Use the same keys in both catalogs so a new control cannot be added in only one language.
 const en: typeof es = {
   settings: "Codex activity settings",
   general: "General",
@@ -240,6 +242,7 @@ const en: typeof es = {
   refreshed: "Codex activity and limits updated",
 }
 
+/** Localized labels, feedback, and status text used by the menu and sidebar. */
 export type Messages = typeof es
 
 /** Resolves plugin text to Spanish or English, including when the system locale is selected. */

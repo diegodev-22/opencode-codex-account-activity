@@ -22,6 +22,7 @@ type TuiContext = ReturnType<typeof usePlugin>
 type Activity = NonNullable<ReturnType<typeof activityHeatmap>>
 
 const QUOTA_BAR_WIDTH = 12
+// Keep content clear of the host scrollbar and reduce vertical spacing when the terminal is short.
 const SIDEBAR_RIGHT_GUTTER = 2
 const COMPACT_TERMINAL_HEIGHT = 38
 
@@ -102,6 +103,7 @@ function formatMetric(key: (typeof ACCOUNT_METRICS)[number], value: number | nul
   return formatTokens(value, appearance.language)
 }
 
+/** Reports usable content columns to the responsive rows without mutating layout during measurement. */
 function measureWidth(setWidth: (width: number) => void, padding = 0) {
   return function (this: BoxRenderable) {
     const width = this.width - padding
@@ -282,6 +284,7 @@ function requestedModel(value: unknown): SubagentModel | undefined {
   }
 }
 
+/** Removes matching model and effort suffixes from task labels already shown alongside that metadata. */
 function taskTitle(title: string, model: string, effort: string) {
   if (!effort) return title
   // Remove only a delimited suffix matching the model effort displayed separately in the panel.
@@ -366,7 +369,13 @@ function subagentEntries(sessions: SessionCache, sessionID: string, cleared: Rea
     .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || b.updated - a.updated)
 }
 
-/** Summarizes linked subagents and lets the user open a child session; it does not replay their activity. */
+/**
+ * Displays the visible subagents in the session family and links rows to other sessions in the family.
+ *
+ * @remarks
+ * In short terminals, an empty panel is omitted to leave room for account and quota data.
+ * The running count uses the same visible rows as the panel.
+ */
 function SubagentPanel(
   props: Appearance & {
     sessionID: string
@@ -584,7 +593,18 @@ function ActivityChart(
   )
 }
 
-/** Owns layout and interaction state for one sidebar render, separate from the account refresh lifecycle. */
+/**
+ * Renders the plugin's content inside OpenCode's session sidebar.
+ *
+ * @remarks
+ * Each mounted sidebar owns its measured width and interaction state. Account snapshots,
+ * preferences, and cleared subagent revisions are supplied by plugin setup so they survive
+ * a sidebar remount. The scrollbar adapter is scoped to the mounted view and current host theme.
+ *
+ * @param context - The OpenCode TUI context for theme, session data, and navigation.
+ * @param sessionID - The session whose sidebar and subagent family are being displayed.
+ * @param state - Reactive account, preference, and presentation data from plugin setup.
+ */
 export function SidebarView(
   context: TuiContext,
   sessionID: string,
