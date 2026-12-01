@@ -23,7 +23,7 @@ const credits = decodeQuota({
  * `onConfirm` lets tests change the account while the confirmation is open.
  * An injected failure records the request before throwing, simulating a lost reply.
  */
-function harness(account = credits) {
+function harness(account = credits, language: "en" | "es" = "en") {
   let snapshot = account
   let attempt: ResetAttempt | null = null
   const requests: ResetRequest[] = []
@@ -31,7 +31,7 @@ function harness(account = credits) {
   const pages: string[] = []
   const views: InlinePage[] = []
   const events: string[] = []
-  const text = messages("en")
+  const text = messages(language)
   return {
     requests,
     alerts,
@@ -141,8 +141,57 @@ describe("Earned rate-limit resets", () => {
     expect(reset.views[0]?.rows[0]).toMatchObject({ id: "credit-0", action: "redeemReset" })
     const firstCredit = reset.views[0]?.rows[0]
     expect(firstCredit && "detail" in firstCredit ? firstCredit.detail?.() : undefined).toBe(messages("en").useCredit)
-    expect(firstCredit?.description()).toBe(messages("en").descriptions.resetCredit)
+    expect(firstCredit?.description()).toBe(messages("en").noExpiryDate)
     expect(reset.views[0]?.rows.at(-1)).toMatchObject({ id: "back", action: "back" })
+  })
+
+  test("shows each credit expiry in the selected language and identifies credits without a date", async () => {
+    const expiry = Date.UTC(2027, 0, 15, 16, 30)
+    const quota = {
+      ...credits,
+      resetCredits: {
+        availableCount: 2,
+        credits: [
+          { id: "five-hours", title: "5-hour reset", expiresAt: expiry },
+          { id: "weekly", title: "Weekly reset", expiresAt: null },
+        ],
+      },
+    }
+    const english = harness(quota)
+    await english.run(undefined)
+    const englishRows = english.views[0]?.rows ?? []
+    expect(englishRows[0]?.description()).toBe(
+      `Expires: ${new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(expiry)}`,
+    )
+    expect(englishRows[1]?.description()).toBe(messages("en").noExpiryDate)
+
+    const spanish = harness(quota, "es")
+    await spanish.run(undefined)
+    const spanishRows = spanish.views[0]?.rows ?? []
+    expect(spanishRows[0]?.description()).toBe(
+      `Vence: ${new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" }).format(expiry)}`,
+    )
+    expect(spanishRows[1]?.description()).toBe(messages("es").noExpiryDate)
+  })
+
+  test("explains that count-only credits have no reported expiry date", async () => {
+    const quota = { ...credits, resetCredits: { availableCount: 1, credits: null } }
+    const reset = harness(quota)
+    await reset.run(undefined)
+    expect(reset.views[0]?.rows[0]?.description()).toBe(messages("en").expiryUnavailable)
+  })
+
+  test("falls back to unavailable text for an invalid expiry timestamp", async () => {
+    const quota = {
+      ...credits,
+      resetCredits: {
+        availableCount: 1,
+        credits: [{ id: "invalid-expiry", title: null, expiresAt: Number.MAX_VALUE }],
+      },
+    }
+    const reset = harness(quota)
+    await reset.run(undefined)
+    expect(reset.views[0]?.rows[0]?.description()).toBe(messages("en").expiryUnavailable)
   })
 
   test("loads credits when no cached quota snapshot is available", async () => {

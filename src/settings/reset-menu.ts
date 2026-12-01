@@ -25,6 +25,18 @@ type ResetMenu = {
   setPending: (attempt: ResetAttempt | null) => void
 }
 
+const EXPIRY_FORMATTERS = {
+  es: new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" }),
+  en: new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }),
+}
+
+/** Formats a known expiry in the selected language and avoids rendering invalid dates. */
+function expiryDescription(expiresAt: number | null, text: Messages) {
+  if (expiresAt === null) return text.noExpiryDate
+  if (!Number.isFinite(new Date(expiresAt).getTime())) return text.expiryUnavailable
+  return `${text.expiresAt}: ${EXPIRY_FORMATTERS[text.dateLocale].format(expiresAt)}`
+}
+
 /** Excludes locally expired credits even if the server snapshot still lists them as available. */
 function eligible(snapshot: CodexQuota, now: number) {
   const summary = snapshot.resetCredits
@@ -93,7 +105,7 @@ export async function openResetMenu({
       rows.push({
         id: `credit-${index}`,
         label: () => choice.title ?? `${text.resetCredit} ${index + 1}`,
-        description: () => text.descriptions.resetCredit,
+        description: () => expiryDescription(choice.expiresAt, text),
         detail: () => text.useCredit,
         action: "redeemReset",
       })
@@ -102,7 +114,7 @@ export async function openResetMenu({
       rows.push({
         id: "next",
         label: () => text.countOnlyCredit,
-        description: () => text.descriptions.countOnlyCredit,
+        description: () => text.expiryUnavailable,
         detail: () => text.useCredit,
         action: "nextReset",
       })
