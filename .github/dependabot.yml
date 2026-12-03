@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Propose workflow dependency updates on the integration branch so CI can validate them before release.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly

@@ -1,9 +1,19 @@
 import type { BoxRenderable, ScrollBoxRenderable } from "@opentui/core"
-import type { usePlugin } from "@opencode/plugin/tui"
+import type { Theme } from "../appearance"
 
-type Theme = ReturnType<typeof usePlugin>["theme"]
-
-/** Match the chat palette without creating a second scrollbox or changing host layout. */
+/**
+ * Applies the host theme to the sidebar scrollbar without changing the scroll layout.
+ *
+ * @remarks
+ * The public OpenCode slot API does not expose host scrollbar styling. This adapter checks for
+ * the expected OpenTUI 0.8 scrollbar internals and leaves hosts that lack them unchanged.
+ * Restoration is conditional so cleanup cannot overwrite a newer style applied by the host.
+ *
+ * @param panel - The mounted plugin renderable whose ancestors contain the host scroll box.
+ * @param theme - The active host theme from which the track and thumb colors are derived.
+ * @param ScrollBox - The scroll box constructor from the OpenTUI instance used by the host renderer.
+ * @returns A cleanup callback, or `undefined` if no compatible scrollbar was found.
+ */
 export function styleSidebarScrollbar(
   panel: BoxRenderable,
   theme: Theme,
@@ -13,9 +23,8 @@ export function styleSidebarScrollbar(
   while (parent && !(parent instanceof ScrollBox)) parent = parent.parent
   if (!parent || parent.isDestroyed) return
 
-  // OpenCode has no slot API for host scrollbars. OpenTUI 0.8 exposes the native
-  // colors through an internal method. If it changes, keep the host's style.
   const bar = parent.verticalScrollBar
+  // These are host internals; verify support before reading or writing the native palette.
   if (typeof bar?._native !== "function" || !("trackOptions" in bar)) return
 
   const original = bar._native()
@@ -32,7 +41,6 @@ export function styleSidebarScrollbar(
   return () => {
     if (parent.isDestroyed) return
     const current = bar._native()
-    // Do not undo a newer palette set by OpenCode or another plugin.
     if (current?.backgroundColor?.equals?.(backgroundColor) && current?.foregroundColor?.equals?.(foregroundColor)) {
       bar.trackOptions = {
         backgroundColor: original.backgroundColor,

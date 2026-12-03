@@ -1,21 +1,35 @@
 # Codex Account Activity for OpenCode
 
-An unofficial **OpenCode V2 terminal plugin**. The session sidebar shows Codex account statistics, a daily token
-heatmap, the five-hour and weekly usage windows when available, and the current session's subagents with their model
-and reasoning effort. The interface is in Spanish. It does not extend the Desktop GUI.
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2-5E4AE3?logo=opencode&logoColor=white)](https://opencode.ai/docs/build/plugins)
+[![Codex CLI](https://img.shields.io/badge/Codex-CLI-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex/cli)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![SolidJS](https://img.shields.io/badge/SolidJS-1.9.17-2C4F7C?logo=solid&logoColor=white)](https://www.solidjs.com/)
+[![OpenTUI](https://img.shields.io/badge/OpenTUI-0.8.4-20232A)](https://github.com/anomalyco/opentui)
+[![Bun](https://img.shields.io/badge/Bun-1.4.4-f9f1e1?logo=bun&logoColor=000)](https://bun.sh/)
+
+An unofficial plugin for the **OpenCode terminal UI**. It adds Codex account usage, a daily activity calendar, rate
+limits, and current-session subagents to the sidebar. Settings let you choose the language, visible sections, and
+usage alerts.
 
 ## Requirements
 
-- Verified on Windows with OpenCode **2.3.2** and Codex CLI **0.162.1**. Other versions and operating systems are
-  not yet in the tested compatibility matrix.
-- Install Codex and sign in with a ChatGPT account that exposes account activity and rate limits. API-key-only
-  authentication does not expose the same activity data.
+- OpenCode V2 in a terminal. This plugin does not extend the OpenCode Desktop app.
+- The **Codex CLI** installed and available to OpenCode. The plugin uses `codex app-server` to connect OpenCode to
+  your Codex account and read activity and rate limits.
+- Sign in to Codex CLI with a ChatGPT account that provides account activity and rate-limit data. API-key-only
+  authentication may not provide this data. Install Codex and sign in using the
+  [official Codex CLI guide](https://developers.openai.com/codex/cli).
 
-## Local installation
+## Install
 
-Copy the complete plugin directory to `~/.config/opencode/plugins/codex-account-activity`. If you use `XDG_CONFIG_HOME`,
-put it under `$XDG_CONFIG_HOME/opencode/plugins/` instead. Add the relative entry to the existing `plugins` array in
-the global `cli.json`; keep any other settings or plugin entries.
+Clone or copy the complete repository to:
+
+```text
+~/.config/opencode/plugins/codex-account-activity
+```
+
+If you use `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/opencode/plugins/` instead. Add the plugin path to the `plugins`
+array in `~/.config/opencode/cli.json`, preserving your existing settings:
 
 ```json
 {
@@ -23,24 +37,26 @@ the global `cli.json`; keep any other settings or plugin entries.
 }
 ```
 
-Run `/reload`. Open a session and show the sidebar if it is hidden. Use `/codex-activity` to refresh account data;
-use the arrows to move between years and hover over a day for its token count. Click a subagent to open its session.
+Run `/reload` or restart OpenCode.
 
-## Data and compatibility
+## Use
 
-- The plugin asks the locally installed Codex app-server for `account/usage/read` and `account/rateLimits/read`
-  over stdio. It does not read credential files, request OAuth tokens, or start model turns. Codex handles account
-  authentication and any network requests. Account snapshots stay in memory.
-- The subagent panel reads the connected OpenCode server's session data through the documented TUI plugin context.
-  Copying the plugin does not migrate that server's sessions.
-- Some metrics can be missing. Missing values are not treated as measured zeros. One failed account request does
-  not prevent the other section from updating, and a failed refresh leaves the last successful snapshot in place.
-- The scrollbar uses an optional OpenTUI compatibility adapter because the public slot API does not style host
-  scrollbars. If the adapter cannot recognize the host scrollbar, the native style and scrolling are left alone.
+- Run `/codex-activity` to refresh account activity and limits.
+- Run `/codex-activity-settings` or select **Codex activity settings** from the command palette to configure the
+  sidebar and alerts.
+- Use the sidebar calendar arrows to change years, hover over a day for its token count, and select a subagent to
+  open its session.
+- Under **Codex limits → Usage limit resets**, review available credits. Codex decides which limits a credit can
+  reset; the plugin asks for confirmation before redeeming one.
+
+## Account data
+
+Codex CLI handles account authentication and network requests. The plugin does not read credential files or start
+model turns. Account snapshots and reset attempts remain in memory; plugin preferences are saved by OpenCode.
 
 ## Development
 
-From this directory, using [Bun](https://bun.sh/):
+Install [Bun](https://bun.sh/), then run:
 
 ```sh
 bun install --frozen-lockfile
@@ -50,20 +66,4 @@ bun test
 npm pack --dry-run
 ```
 
-`tui.tsx` is the plugin entry point and owns Solid views and refresh scheduling. `src/codex-account.ts` owns
-the Codex transport and response validation; `src/activity-calendar.ts` owns calendar and layout calculations;
-`src/sidebar-scrollbar.ts` is the only module that accesses the host renderer internals. Comments explain
-protocol requirements and compatibility decisions rather than repeating what each line does.
-
-Before updating compatibility ranges, rerun the unit tests and load the packed plugin in the target OpenCode.
-Check small and large terminals, change calendar years, verify missing account data, and confirm that the same
-native scrollbar still moves the entire sidebar. See the [OpenCode plugin guide](https://opencode.ai/docs/build/plugins),
-[TUI plugin guide](https://opencode.ai/docs/build/plugins/cli), and
-[Codex app-server documentation](https://developers.openai.com/codex/app-server).
-
-See [Contributing](CONTRIBUTING.md) for the branch and commit conventions.
-
-## Release status
-
-This package is intentionally private and unpublished. A public release still needs an owner-selected license,
-confirmation that the npm package name is available, and compatibility testing on the intended platforms.
+See [Contributing](CONTRIBUTING.md) for repository workflow and pull request checks.
