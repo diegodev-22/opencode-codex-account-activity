@@ -22,9 +22,16 @@ export type SettingRow = { id: string; label: () => string; description: () => s
   | { value: () => string; step: (direction: Direction) => Promise<void> }
   | { action: InlineAction; detail?: () => string }
 )
-/** The dialog model. `section` supplies a heading and distinguishes a section from the settings index. */
+/**
+ * The dialog model.
+ *
+ * @remarks
+ * `section` supplies a heading and distinguishes a section from the settings index.
+ * A subtitle, when present, is rendered below the heading.
+ */
 export type InlinePage = {
   title: () => string
+  subtitle?: () => string
   section?: () => string
   text: () => Messages
   palette: () => Palette
@@ -83,8 +90,10 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
   const horizontalInset = () => (dimensions().width >= 60 ? 3 : dimensions().width >= 36 ? 2 : 1)
   const verticalInset = () => (dimensions().height >= 18 ? 1 : 0)
   const descriptionHeight = () => (dimensions().height >= 18 ? 2 : 1)
+  const subtitleHeight = () => (props.page.subtitle ? 1 : 0)
   // Reserve the same footer space for every description so the rows do not move when it wraps.
-  const rowBudget = () => Math.max(1, dimensions().height - 10 - 2 * verticalInset() - descriptionHeight())
+  const rowBudget = () =>
+    Math.max(1, dimensions().height - 10 - 2 * verticalInset() - descriptionHeight() - subtitleHeight())
   const backGap = () => (hasBackRow && rowBudget() >= 3 ? 1 : 0)
   const rowGap = () => (rowBudget() >= rows.length * 2 - 1 + backGap() ? 1 : 0)
   // Account for the extra space so the back row remains reachable in short terminals.
@@ -149,13 +158,20 @@ function InlineSettings(props: { page: InlinePage; choose: (selection: PageSelec
 
   return (
     <box flexDirection="column" gap={1} paddingX={horizontalInset()} paddingY={verticalInset()}>
-      <box flexDirection="row" justifyContent="space-between" columnGap={1} paddingLeft={LABEL_GUTTER} paddingRight={1}>
-        <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
-          <b>{heading()}</b>
-        </text>
-        <text fg={theme().text.muted} flexShrink={0} wrapMode="none" selectable={false}>
-          {props.page.text().closeHint}
-        </text>
+      <box flexDirection="column" paddingLeft={LABEL_GUTTER}>
+        <box flexDirection="row" justifyContent="space-between" columnGap={1} paddingRight={1}>
+          <text fg={accent()} flexGrow={1} minWidth={0} selectable={false} wrapMode="none" truncate>
+            <b>{heading()}</b>
+          </text>
+          <text fg={theme().text.muted} flexShrink={0} wrapMode="none" selectable={false}>
+            {props.page.text().closeHint}
+          </text>
+        </box>
+        <Show when={props.page.subtitle}>
+          <text fg={theme().text.muted} selectable={false} wrapMode="none">
+            {props.page.subtitle?.()}
+          </text>
+        </Show>
       </box>
       <box
         flexDirection="column"
