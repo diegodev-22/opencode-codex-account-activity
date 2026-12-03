@@ -1,5 +1,12 @@
 # Codex Account Activity for OpenCode
 
+[![OpenCode V2](https://img.shields.io/badge/OpenCode-V2-5E4AE3?logo=opencode&logoColor=white)](https://opencode.ai/docs/build/plugins)
+[![Codex CLI](https://img.shields.io/badge/Codex-CLI-412991?logo=openai&logoColor=white)](https://developers.openai.com/codex/cli)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![SolidJS](https://img.shields.io/badge/SolidJS-1.9.17-2C4F7C?logo=solid&logoColor=white)](https://www.solidjs.com/)
+[![OpenTUI](https://img.shields.io/badge/OpenTUI-0.8.4-20232A)](https://github.com/anomalyco/opentui)
+[![Bun](https://img.shields.io/badge/Bun-1.4.4-f9f1e1?logo=bun&logoColor=000)](https://bun.sh/)
+
 An unofficial plugin for the **OpenCode terminal UI**. It adds Codex account usage, a daily activity calendar, rate
 limits, and current-session subagents to the sidebar. Settings let you choose the language, visible sections, and
 usage alerts.
