@@ -153,6 +153,6 @@ See [Contributing](CONTRIBUTING.md) for the branch and commit conventions.
 
 ## Release status
 
-This repository's source is available under the [MIT License](LICENSE.md). The npm package remains private and
-unpublished. A public package release still requires confirmation that the npm package name is available and
+This repository's source is available under the [MIT License](LICENSE.md). The npm package is unpublished.
+A public package release still requires confirmation that the npm package name is available and
 compatibility testing on the intended platforms.
