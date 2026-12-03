@@ -29,6 +29,7 @@ function harness(account = credits, language: "en" | "es" = "en") {
   const requests: ResetRequest[] = []
   const alerts: string[] = []
   const pages: string[] = []
+  const subtitles: string[] = []
   const views: InlinePage[] = []
   const events: string[] = []
   const text = messages(language)
@@ -36,6 +37,7 @@ function harness(account = credits, language: "en" | "es" = "en") {
     requests,
     alerts,
     pages,
+    subtitles,
     views,
     events,
     setSnapshot: (value: CodexQuota) => {
@@ -56,6 +58,7 @@ function harness(account = credits, language: "en" | "es" = "en") {
         initial: useCache ? snapshot : null,
         async showPage(page: InlinePage): Promise<PageSelection | undefined> {
           pages.push(page.title())
+          subtitles.push(page.subtitle?.() ?? "")
           views.push(page)
           events.push("show")
           const id = typeof choice === "number" ? `credit-${choice}` : choice
@@ -135,7 +138,8 @@ describe("Earned rate-limit resets", () => {
   test("renders cached credits in the shared inline page before starting a network read", async () => {
     const reset = harness()
     await reset.run(0)
-    expect(reset.pages).toEqual(["Usage limit resets · Available: 2"])
+    expect(reset.pages).toEqual(["Usage limit resets"])
+    expect(reset.subtitles).toEqual(["Available: 2"])
     expect(reset.events[0]).toBe("show")
     expect(reset.events.indexOf("read")).toBeGreaterThan(reset.events.indexOf("confirm"))
     expect(reset.views[0]?.rows[0]).toMatchObject({ id: "credit-0", action: "redeemReset" })

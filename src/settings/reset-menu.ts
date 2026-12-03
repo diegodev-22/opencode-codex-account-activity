@@ -139,7 +139,8 @@ export async function openResetMenu({
     action: "back",
   })
   const selected = await showPage({
-    title: () => title,
+    title: () => text.usageResets,
+    ...(count === undefined ? {} : { subtitle: () => `${text.availableCredits}: ${count}` }),
     text: () => text,
     palette,
     rows,
