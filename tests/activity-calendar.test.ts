@@ -69,14 +69,31 @@ describe("activity calendar", () => {
           )
           for (const band of bands) {
             expect(band.axis.length).toBeLessThanOrEqual(width)
+            let end = 3
             for (const cell of band.rows[row].cells) {
-              // Cell offsets include the three weekday-label columns excluded from the chart width.
-              expect(cell.start + band.cellWidth).toBeLessThanOrEqual(width + 3)
+              expect(cell.start).toBe(end + cell.gap.length)
+              expect(cell.width).toBeGreaterThanOrEqual(1)
+              expect(cell.width).toBeLessThanOrEqual(3)
+              end = cell.start + cell.width
+              expect(end).toBeLessThanOrEqual(width + 3)
             }
           }
         }
       }
     }
+  })
+
+  test("fills leftover columns without changing the month separators or dates", () => {
+    const activity = activityHeatmap([{ startDate: "2026-08-21", tokens: 42 }], new Date("2026-12-07T00:00:00Z"))
+    if (!activity) throw new Error("Expected activity in the calendar fixture")
+    const { weeks } = activityYear(activity, 2026)
+    const [{ rows }] = chartBands(32, weeks)
+    const { cells } = rows[1]
+    expect(cells).toHaveLength(17)
+    expect(cells.flatMap(({ gap }, week) => (gap ? [week] : []))).toEqual([3, 7, 11, 16])
+    expect(cells.reduce((sum, cell) => sum + cell.width + cell.gap.length, 0)).toBe(32)
+    expect(cells.map(({ day }) => day)).toEqual(weeks.map(({ days }) => days[1]))
+    expect(cells.at(-1)?.day?.date).toBe(Date.parse("2026-12-07"))
   })
 
   test("localizes the UTC date and axis without changing mouse hit-test positions", () => {
