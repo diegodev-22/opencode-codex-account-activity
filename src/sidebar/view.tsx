@@ -566,19 +566,19 @@ function ActivityChart(
                       if (!props.preferences.dayDetails || !event.currentTarget) return
                       // Convert terminal coordinates to row coordinates. Cell offsets already include weekday labels.
                       const x = event.x - event.currentTarget.x
-                      const cell = row.cells.find(({ start }) => x >= start && x < start + band.cellWidth)
+                      const cell = row.cells.find(({ start, width }) => x >= start && x < start + width)
                       setHovered(cell?.day ?? null)
                     }}
                     onMouseOut={() => setHovered(null)}
                   >
                     {row.label.padEnd(weekdayWidth())}
                     <For each={row.cells}>
-                      {({ day, gap }) => (
+                      {({ day, gap, width }) => (
                         <span style={{ fg: day?.level ? props.accent.levels[day.level - 1] : muted() }}>
                           {gap +
                             (day?.level
-                              ? LEVEL_GLYPHS[day.level].repeat(band.cellWidth)
-                              : (day ? LEVEL_GLYPHS[0] : " ").padEnd(band.cellWidth))}
+                              ? LEVEL_GLYPHS[day.level].repeat(width)
+                              : (day ? LEVEL_GLYPHS[0] : " ").padEnd(width))}
                         </span>
                       )}
                     </For>
