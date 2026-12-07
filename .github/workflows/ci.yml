@@ -58,5 +58,5 @@ jobs:
         timeout-minutes: 5
         run: |
           # Install the pinned CLI separately to preserve repository dependencies.
-          npm install --prefix "$RUNNER_TEMP/opencode-smoke" --no-save --no-audit --no-fund @opencode/cli@2.4.3
+          npm install --prefix "$RUNNER_TEMP/opencode-smoke" --no-save --no-audit --no-fund @opencode/cli@2.4.5
           python3 tests/smoke/opencode_sidebar.py "$RUNNER_TEMP/opencode-smoke/node_modules/.bin/opencode"
