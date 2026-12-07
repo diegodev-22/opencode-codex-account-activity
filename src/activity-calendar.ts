@@ -135,7 +135,7 @@ export function shortDate(time: number, language: Language = "es") {
  * @param weeks - Consecutive weeks from a single year page, already in chronological order.
  * @param weekdayWidth - The number of columns reserved for weekday labels.
  * @param language - The language used for the month axis and weekday labels.
- * @returns The bands in chronological order, with cell widths and row-relative offsets.
+ * @returns The bands in chronological order, with each cell's width and row-relative offset.
  */
 export function chartBands(
   width: number,
@@ -171,18 +171,23 @@ export function chartBands(
 function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth: number, language: Language) {
   const boundaries = weeks.map(({ month }, week) => week > 0 && month !== weeks[week - 1].month)
   // Allocate width to day cells first; month separators use only the remaining columns.
-  const cellWidth = Math.min(MAX_CELL_WIDTH, Math.max(1, Math.floor(width / weeks.length)))
-  let spare = width - weeks.length * cellWidth
-  let position = 0
+  const baseCellWidth = Math.min(MAX_CELL_WIDTH, Math.floor(width / weeks.length))
+  let spare = width - weeks.length * baseCellWidth
   const gaps = boundaries.map((boundary) => {
     if (!boundary || spare === 0) return 0
     spare--
     return 1
   })
-  const positions = gaps.map((gap) => {
+  // Spread any remaining columns across the existing cells instead of adding new gaps.
+  const extraColumns = baseCellWidth < MAX_CELL_WIDTH ? spare : 0
+  let position = 0
+  const columns = gaps.map((gap, week) => {
+    const extraStart = Math.floor((week * extraColumns) / weeks.length)
+    const extraEnd = Math.floor(((week + 1) * extraColumns) / weeks.length)
+    const cellWidth = baseCellWidth + extraEnd - extraStart
     const start = position + gap
     position = start + cellWidth
-    return start
+    return { start, width: cellWidth, gap: " ".repeat(gap) }
   })
 
   const axis = Array.from({ length: Math.min(width, Math.max(position, 3)) }, () => " ")
@@ -191,7 +196,7 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
   for (let week = weeks.length - 1; week >= 0; week--) {
     if (week !== 0 && !boundaries[week]) continue
     const label = MONTH_LABELS[language][weeks[week].month]
-    const start = Math.min(positions[week], axis.length - label.length)
+    const start = Math.min(columns[week].start, axis.length - label.length)
     if (start < 0 || start + label.length > nextStart) continue
     axis.splice(start, label.length, ...label)
     nextStart = start - 1
@@ -199,13 +204,12 @@ function layoutBand(width: number, weeks: readonly ActivityWeek[], weekdayWidth:
 
   return {
     axis: axis.join("").trimEnd(),
-    cellWidth,
     rows: WEEKDAY_LABELS[language].map((label, day) => ({
       label,
       cells: weeks.map(({ days }, week) => ({
+        ...columns[week],
         day: days[day],
-        start: weekdayWidth + positions[week],
-        gap: " ".repeat(gaps[week]),
+        start: weekdayWidth + columns[week].start,
       })),
     })),
   }
