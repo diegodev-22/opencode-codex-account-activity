@@ -1,6 +1,6 @@
 {
   "name": "opencode-codex-account-activity",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Codex account activity, rate limits, and subagents in the OpenCode terminal sidebar.",
   "license": "MIT",
   "type": "module",
