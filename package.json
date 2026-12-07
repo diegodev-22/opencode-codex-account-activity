@@ -1,6 +1,6 @@
 {
   "name": "opencode-codex-account-activity",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Codex account activity, rate limits, and subagents in the OpenCode terminal sidebar.",
   "license": "MIT",
   "type": "module",
@@ -28,7 +28,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.1"
+    "@opencode/plugin": "2.4.5"
   },
   "peerDependencies": {
     "@opentui/core": "~0.8.4",
