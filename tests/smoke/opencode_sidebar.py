@@ -185,7 +185,7 @@ def run_tui(
     pid, terminal = pty.fork()
     if pid == 0:
         try:
-            # Use a wide terminal for the baseline or a compact windowed size for the scroll regression.
+            # Keep the sidebar visible for both runs; the regression uses a short terminal.
             fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
             os.chdir(project)
             os.execve(binary, command, env)
@@ -251,7 +251,7 @@ def smoke_test(binary, root):
                     parent_id=session_id,
                 )
             run_tui(binary, project, env, address, session_id)
-            run_tui(binary, project, env, address, session_id, width=90, height=34, verify_windowed_scroll=True)
+            run_tui(binary, project, env, address, session_id, width=180, height=34, verify_windowed_scroll=True)
         finally:
             server.terminate()
             try:
