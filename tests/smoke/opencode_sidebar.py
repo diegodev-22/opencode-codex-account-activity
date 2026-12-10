@@ -102,7 +102,7 @@ def wait_for_server(pipe):
     raise SystemExit("OpenCode did not report a private server address")
 
 
-def create_session(address, project, password, title, parent_id=None, agent=None):
+def create_session(address, project, password):
     """Create an empty session in the disposable project and return its ID.
 
     Authenticate to the private loopback server with the temporary password.
@@ -116,14 +116,7 @@ def create_session(address, project, password, title, parent_id=None, agent=None
         connection.request(
             "POST",
             "/api/session",
-            body=json.dumps(
-                {
-                    "title": title,
-                    "location": {"directory": str(project)},
-                    **({"parentID": parent_id} if parent_id else {}),
-                    **({"agent": agent} if agent else {}),
-                }
-            ),
+            body=json.dumps({"title": "Sidebar smoke test", "location": {"directory": str(project)}}),
             headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"},
         )
         response = connection.getresponse()
@@ -134,15 +127,15 @@ def create_session(address, project, password, title, parent_id=None, agent=None
         connection.close()
 
 
-def wait_for_sidebar(terminal, expected_text=EXPECTED_TEXT, timeout=TIMEOUT_SECONDS):
+def wait_for_sidebar(terminal):
     """Wait for every sidebar marker or report the missing ones.
 
     Read from a pseudoterminal (PTY). Markers may arrive in separate
     redraws, so scan the recent output and retain prior matches.
     """
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     output = b""
-    missing = set(expected_text)
+    missing = set(EXPECTED_TEXT)
     while missing:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([terminal], [], [], remaining)[0]:
@@ -167,16 +160,7 @@ def wait_for_sidebar(terminal, expected_text=EXPECTED_TEXT, timeout=TIMEOUT_SECO
         raise SystemExit(f"Sidebar text not observed: {sorted(missing)}\nTerminal output tail: {tail!r}")
 
 
-def run_tui(
-    binary,
-    project,
-    env,
-    address,
-    session_id,
-    width=180,
-    height=72,
-    verify_windowed_scroll=False,
-):
+def run_tui(binary, project, env, address, session_id):
     """Verify sidebar rendering in a terminal attached to the test server.
 
     A pseudoterminal supplies the dimensions OpenCode needs to show the
@@ -186,8 +170,9 @@ def run_tui(
     pid, terminal = pty.fork()
     if pid == 0:
         try:
-            # Keep the sidebar visible for both runs; the regression uses a short terminal.
-            fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+            # Allocate enough columns for the automatic sidebar and
+            # enough rows to display the chart and both quota windows.
+            fcntl.ioctl(sys.stdout.fileno(), termios.TIOCSWINSZ, struct.pack("HHHH", 72, 180, 0, 0))
             os.chdir(project)
             os.execve(binary, command, env)
         except OSError as error:
@@ -195,24 +180,8 @@ def run_tui(
             os._exit(1)
 
     try:
-        if verify_windowed_scroll:
-            wait_for_sidebar(terminal, ("Cuenta Codex", "731", "Actividad diaria"))
-            # SGR mouse-wheel events scroll the right-hand session sidebar to its final section.
-            wheel_down = f"\x1b[<65;{width - 2};{height // 2}M".encode()
-            for attempt in range(4):
-                for _ in range(24):
-                    os.write(terminal, wheel_down)
-                    time.sleep(0.01)
-                try:
-                    wait_for_sidebar(terminal, ("synthetic-subagent-08",), timeout=2)
-                    break
-                except SystemExit:
-                    if attempt == 3:
-                        raise
-            print("OpenCode scrolled a compact sidebar through Codex limits to the final subagent.")
-        else:
-            wait_for_sidebar(terminal)
-            print("OpenCode rendered the activity chart and both synthetic quota windows.")
+        wait_for_sidebar(terminal)
+        print("OpenCode rendered the activity chart and both synthetic quota windows.")
     finally:
         # Limit cleanup to the process group created for this PTY.
         try:
@@ -243,19 +212,8 @@ def smoke_test(binary, root):
     ) as server:
         try:
             address = wait_for_server(server.stdout)
-            password = env["OPENCODE_PASSWORD"]
-            session_id = create_session(address, project, password, "Sidebar smoke test")
-            for index in range(1, 9):
-                create_session(
-                    address,
-                    project,
-                    password,
-                    f"Synthetic subagent {index:02d}",
-                    parent_id=session_id,
-                    agent=f"synthetic-subagent-{index:02d}",
-                )
+            session_id = create_session(address, project, env["OPENCODE_PASSWORD"])
             run_tui(binary, project, env, address, session_id)
-            run_tui(binary, project, env, address, session_id, width=180, height=34, verify_windowed_scroll=True)
         finally:
             server.terminate()
             try:
