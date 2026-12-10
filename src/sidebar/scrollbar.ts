@@ -6,7 +6,7 @@ import type { Theme } from "../appearance"
  *
  * @remarks
  * The public OpenCode slot API does not expose host scrollbar styling. This adapter checks for
- * the expected OpenTUI 0.8 scrollbar internals and leaves hosts that lack them unchanged.
+ * the host's OpenTUI scrollbar internals and leaves versions that lack them unchanged.
  * Restoration is conditional so cleanup cannot overwrite a newer style applied by the host.
  *
  * @param panel - The mounted plugin renderable whose ancestors contain the host scroll box.
