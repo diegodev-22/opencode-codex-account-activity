@@ -102,7 +102,7 @@ def wait_for_server(pipe):
     raise SystemExit("OpenCode did not report a private server address")
 
 
-def create_session(address, project, password, title, parent_id=None):
+def create_session(address, project, password, title, parent_id=None, agent=None):
     """Create an empty session in the disposable project and return its ID.
 
     Authenticate to the private loopback server with the temporary password.
@@ -121,6 +121,7 @@ def create_session(address, project, password, title, parent_id=None):
                     "title": title,
                     "location": {"directory": str(project)},
                     **({"parentID": parent_id} if parent_id else {}),
+                    **({"agent": agent} if agent else {}),
                 }
             ),
             headers={"Authorization": f"Basic {auth}", "Content-Type": "application/json"},
@@ -199,9 +200,11 @@ def run_tui(
             # SGR mouse-wheel events scroll the right-hand session sidebar to its final section.
             wheel_down = f"\x1b[<65;{width - 2};{height // 2}M".encode()
             for attempt in range(4):
-                os.write(terminal, wheel_down * 24)
+                for _ in range(24):
+                    os.write(terminal, wheel_down)
+                    time.sleep(0.01)
                 try:
-                    wait_for_sidebar(terminal, ("Synthetic subagent 08",), timeout=2)
+                    wait_for_sidebar(terminal, ("synthetic-subagent-08",), timeout=2)
                     break
                 except SystemExit:
                     if attempt == 3:
@@ -249,6 +252,7 @@ def smoke_test(binary, root):
                     password,
                     f"Synthetic subagent {index:02d}",
                     parent_id=session_id,
+                    agent=f"synthetic-subagent-{index:02d}",
                 )
             run_tui(binary, project, env, address, session_id)
             run_tui(binary, project, env, address, session_id, width=180, height=34, verify_windowed_scroll=True)
