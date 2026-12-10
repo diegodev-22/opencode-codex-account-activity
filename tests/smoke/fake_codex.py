@@ -8,7 +8,7 @@ does not access the network or read credentials.
 
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 
 def read_message(method):
@@ -38,11 +38,15 @@ def main():
 
     # Use the current UTC date so the initial calendar page contains
     # activity regardless of when the test runs.
-    today = datetime.now(UTC).date().isoformat()
+    today = datetime.now(UTC).date()
     snapshots = {
         "account/usage/read": {
             "summary": {"lifetimeTokens": 731},
-            "dailyUsageBuckets": [{"startDate": today, "tokens": 731}],
+            # A full year makes the narrow smoke layout exercise vertical scrolling.
+            "dailyUsageBuckets": [
+                {"startDate": (today - timedelta(days=offset)).isoformat(), "tokens": offset + 1}
+                for offset in range(365)
+            ],
         },
         "account/rateLimits/read": {
             "rateLimits": {

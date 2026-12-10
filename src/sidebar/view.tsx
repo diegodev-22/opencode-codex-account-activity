@@ -650,10 +650,12 @@ export function SidebarView(
       restore?.()
     })
   })
+  // The host ScrollBox needs the panel's full content height to keep trailing sections scrollable.
   return (
     <box
       ref={setPanel}
       flexDirection="column"
+      flexShrink={0}
       gap={1}
       paddingRight={SIDEBAR_RIGHT_GUTTER}
       onSizeChange={measureWidth(setWidth, SIDEBAR_RIGHT_GUTTER)}
