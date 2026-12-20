@@ -1,12 +1,14 @@
 # Live compatibility checklist
 
-Run this check separately in a desktop terminal on Linux and on macOS. The automated smoke test uses a fake
-Codex executable; it does not establish compatibility with a signed-in account or verify mouse and layout behavior.
+Run this check separately in a desktop terminal on Linux and on macOS. CI pins OpenCode 2.6.5 and uses a fake
+Codex executable to verify synthetic sidebar rendering. That smoke test does not establish compatibility with a
+signed-in account or verify mouse and layout behavior.
 
 ## Check the environment
 
-Test OpenCode **2.4.5** with Codex CLI **0.162.1**. The existing Windows interactive baseline is OpenCode **2.3.2**
-with Codex CLI **0.162.1**. Record the exact versions you run; a result applies only to the tested combination.
+The current CI compatibility target is OpenCode **2.6.5**, the latest stable release when this baseline was updated.
+The existing Windows interactive baseline is OpenCode **2.3.2** with Codex CLI **0.162.1**. Record the exact versions
+you run; a result applies only to the tested combination.
 
 ```sh
 uname -sm
