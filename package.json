@@ -28,7 +28,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@opencode/plugin": "2.5.1"
+    "@opencode/plugin": "2.6.5"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.4",
